@@ -1,12 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { queryKeys } from '../../lib/queryKeys';
 import { ipc } from '../../services/ipc';
 import type { AppSettings } from '../../types/generated/AppSettings';
 
-const settingsKey = ['settings'];
-
 export function useSettings() {
-  return useQuery({ queryKey: settingsKey, queryFn: ipc.getSettings });
+  return useQuery({ queryKey: queryKeys.settings, queryFn: ipc.getSettings });
 }
 
 export function useSaveSettings() {
@@ -16,6 +15,6 @@ export function useSaveSettings() {
     scope: { id: 'settings' },
     mutationFn: (settings: AppSettings) => ipc.setSettings(settings),
     // Applied only after Rust has saved it, so the screen never shows an unsaved choice.
-    onSuccess: (_result, settings) => client.setQueryData(settingsKey, settings),
+    onSuccess: (_result, settings) => client.setQueryData(queryKeys.settings, settings),
   });
 }

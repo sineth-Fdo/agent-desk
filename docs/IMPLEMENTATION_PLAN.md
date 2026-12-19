@@ -91,6 +91,13 @@ Directory picker, path validation, Git and technology detection, missing-directo
 Create, edit and delete workspaces and choose their projects.
 **Done when:** a workspace with several repositories survives a restart.
 
+**Status:** complete, 19 December 2026. Notes:
+
+- A workspace is saved as a whole: name, description and projects in one transaction. The planned `workspace_get` and `workspace_set_projects` commands were not needed.
+- Projects are listed by name everywhere, so `workspace_projects` has no `position` column. If workspaces need their own order, a later migration can add it.
+- Workspace names must be unique, but `Shop` and `shop` count as different names.
+- Profiles, and starting and stopping a workspace, are part of Phase 4.
+
 ### Phase 4: Services
 The largest phase, built in this order:
 1. State machine and supervisor, tested with fixture processes

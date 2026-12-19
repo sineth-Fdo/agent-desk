@@ -11,6 +11,10 @@
     "allow-project-rename",
     "allow-project-remove",
     "allow-settings-get",
-    "allow-settings-set"
+    "allow-settings-set",
+    "allow-workspace-list",
+    "allow-workspace-create",
+    "allow-workspace-update",
+    "allow-workspace-delete"
   ]
 }

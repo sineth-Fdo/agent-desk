@@ -10,6 +10,10 @@ fn main() {
         "project_remove",
         "settings_get",
         "settings_set",
+        "workspace_list",
+        "workspace_create",
+        "workspace_update",
+        "workspace_delete",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("failed to run the Tauri build script");

@@ -21,6 +21,7 @@ beforeEach(() => {
   vi.spyOn(ipc, 'getSettings').mockResolvedValue({ theme: 'dark' });
   vi.spyOn(ipc, 'setSettings').mockResolvedValue(null);
   vi.spyOn(ipc, 'listProjects').mockResolvedValue([]);
+  vi.spyOn(ipc, 'listWorkspaces').mockResolvedValue([]);
 });
 
 test('shows the data returned by Rust', async () => {

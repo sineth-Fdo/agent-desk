@@ -1,6 +1,7 @@
 //! Calls the commands the way the webview does, through the real capability file.
 
 mod projects;
+mod workspaces;
 
 use std::path::PathBuf;
 
@@ -12,7 +13,7 @@ use tauri::webview::InvokeRequest;
 use tauri::{Manager, WebviewWindow, WebviewWindowBuilder};
 
 struct TestApp {
-    _app: tauri::App<MockRuntime>,
+    app: tauri::App<MockRuntime>,
     window: WebviewWindow<MockRuntime>,
     directory: tempfile::TempDir,
 }
@@ -34,10 +35,22 @@ fn start_in(directory: tempfile::TempDir, data_dir: PathBuf, window_label: &str)
         .build()
         .unwrap();
     TestApp {
-        _app: app,
+        app,
         window,
         directory,
     }
+}
+
+/// Closes the application and opens it again with the same data.
+fn restart(test: TestApp) -> TestApp {
+    let TestApp {
+        app,
+        window,
+        directory,
+    } = test;
+    drop((app, window));
+    let data_dir = directory.path().to_owned();
+    start_in(directory, data_dir, "main")
 }
 
 fn invoke(test: &TestApp, command: &str, arguments: Value) -> Result<Value, Value> {
@@ -68,7 +81,7 @@ fn app_info_returns_structured_data() {
     let info = invoke(&test, "app_info", json!({})).unwrap();
     assert_eq!(info["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(info["dataDir"], test.directory.path().to_str().unwrap());
-    assert_eq!(info["database"]["schemaVersion"], 2);
+    assert_eq!(info["database"]["schemaVersion"], 3);
 }
 
 #[test]

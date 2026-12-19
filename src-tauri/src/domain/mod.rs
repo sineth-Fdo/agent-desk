@@ -3,3 +3,5 @@
 pub mod project;
 pub mod settings;
 pub mod technology;
+pub mod text;
+pub mod workspace;

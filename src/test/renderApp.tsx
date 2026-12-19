@@ -7,11 +7,13 @@ import { createQueryClient } from '../lib/queryClient';
 
 /** Renders the whole application at a path. Mock `ipc` first. */
 export function renderApp(path = '/') {
+  const client = createQueryClient();
   render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <App />
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return { client };
 }

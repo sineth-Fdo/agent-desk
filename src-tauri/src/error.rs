@@ -4,6 +4,8 @@ use serde::Serialize;
 use ts_rs::TS;
 
 use crate::application::projects::ProjectError;
+use crate::application::workspaces::WorkspaceError;
+use crate::domain::text::InvalidText;
 use crate::infrastructure::database::DatabaseError;
 use crate::infrastructure::project_files::PathError;
 
@@ -16,6 +18,7 @@ pub enum ErrorCode {
     DatabaseUnavailable,
     Internal,
     InvalidInput,
+    NameTaken,
     NotFound,
     PathNotADirectory,
     PathNotAccessible,
@@ -66,13 +69,7 @@ impl From<ProjectError> for AppError {
         let details = Some(error.to_string());
         let (code, message) = match error {
             ProjectError::Database(error) => return error.into(),
-            ProjectError::Name(problem) => {
-                return Self {
-                    code: ErrorCode::InvalidInput,
-                    message: problem.to_string(),
-                    details: None,
-                };
-            }
+            ProjectError::Text(problem) => return problem.into(),
             ProjectError::AlreadyRegistered { name, .. } => (
                 ErrorCode::ProjectExists,
                 format!("This directory is already registered as \u{201c}{name}\u{201d}."),
@@ -118,6 +115,39 @@ impl From<ProjectError> for AppError {
             code,
             message,
             details,
+        }
+    }
+}
+
+impl From<InvalidText> for AppError {
+    fn from(problem: InvalidText) -> Self {
+        Self {
+            code: ErrorCode::InvalidInput,
+            message: problem.to_string(),
+            details: None,
+        }
+    }
+}
+
+impl From<WorkspaceError> for AppError {
+    fn from(error: WorkspaceError) -> Self {
+        let (code, message) = match error {
+            WorkspaceError::Database(error) => return error.into(),
+            WorkspaceError::Text(problem) => return problem.into(),
+            WorkspaceError::NameTaken => (
+                ErrorCode::NameTaken,
+                "Another workspace already has this name. Choose a different one.",
+            ),
+            WorkspaceError::NotFound => (ErrorCode::NotFound, "This workspace no longer exists."),
+            WorkspaceError::UnknownProject => (
+                ErrorCode::NotFound,
+                "One of the chosen projects is no longer registered.",
+            ),
+        };
+        Self {
+            code,
+            message: message.to_owned(),
+            details: None,
         }
     }
 }

@@ -1,12 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { queryKeys } from '../../lib/queryKeys';
 import { ipc } from '../../services/ipc';
-
-const projectsKey = ['projects'];
 
 export function useProjects() {
   return useQuery({
-    queryKey: projectsKey,
+    queryKey: queryKeys.projects,
     queryFn: ipc.listProjects,
     // Directories change outside AgentDesk, so look again whenever the user comes back.
     staleTime: 0,
@@ -22,8 +21,13 @@ function useProjectMutation<Input, Output>(
   return useMutation({
     mutationFn,
     onSuccess,
-    // Also after a failure: the project may have been removed in the meantime.
-    onSettled: () => client.invalidateQueries({ queryKey: projectsKey }),
+    // Also after a failure: the project may have been removed in the meantime. Workspaces contain
+    // only registered projects, so they change too.
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: queryKeys.projects }),
+        client.invalidateQueries({ queryKey: queryKeys.workspaces }),
+      ]),
   });
 }
 

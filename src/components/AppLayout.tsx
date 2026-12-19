@@ -9,6 +9,7 @@ import {
   Settings,
   type LucideIcon,
 } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 
 import { useAppInfo } from '../features/dashboard/useAppInfo';
@@ -27,6 +28,19 @@ const items: { to: string; label: string; icon: LucideIcon }[] = [
 
 export function AppLayout() {
   const { pathname } = useLocation();
+  const main = useRef<HTMLElement>(null);
+  const previousPath = useRef(pathname);
+
+  useEffect(() => {
+    if (previousPath.current === pathname || !main.current) return;
+    previousPath.current = pathname;
+    // All screens share this element, so it would keep the scroll position of the previous one.
+    main.current.scrollTop = 0;
+    // A link inside a screen disappears with it. Keyboard users then continue in the new screen
+    // instead of at the top of the window.
+    if (document.activeElement === document.body) main.current.focus();
+  }, [pathname]);
+
   return (
     <div className="grid h-screen grid-cols-[13rem_1fr] grid-rows-[1fr_auto] select-none">
       <nav aria-label="Main" className="border-line bg-panel border-r p-2">
@@ -46,7 +60,7 @@ export function AppLayout() {
           ))}
         </ul>
       </nav>
-      <main className="overflow-auto">
+      <main ref={main} tabIndex={-1} className="overflow-auto outline-none">
         {/* Keyed by path, so a screen that failed does not block the others. */}
         <ErrorBoundary key={pathname}>
           <Outlet />

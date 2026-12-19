@@ -4,6 +4,8 @@ import type { AppError } from '../types/generated/AppError';
 import type { AppInfo } from '../types/generated/AppInfo';
 import type { AppSettings } from '../types/generated/AppSettings';
 import type { Project } from '../types/generated/Project';
+import type { Workspace } from '../types/generated/Workspace';
+import type { WorkspaceDetails } from '../types/generated/WorkspaceDetails';
 
 /** A failed command. `code` is stable; `message` is written for the user. */
 export class IpcError extends Error {
@@ -47,4 +49,10 @@ export const ipc = {
   removeProject: (id: string) => call<null>('project_remove', { id }),
   getSettings: () => call<AppSettings>('settings_get'),
   setSettings: (settings: AppSettings) => call<null>('settings_set', { settings }),
+  listWorkspaces: () => call<Workspace[]>('workspace_list'),
+  /** Resolves to the ID of the new workspace. */
+  createWorkspace: (details: WorkspaceDetails) => call<string>('workspace_create', { details }),
+  updateWorkspace: (id: string, details: WorkspaceDetails) =>
+    call<null>('workspace_update', { id, details }),
+  deleteWorkspace: (id: string) => call<null>('workspace_delete', { id }),
 };

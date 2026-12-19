@@ -1,8 +1,11 @@
-import { useEffect, useId, useRef, useState, type SyntheticEvent } from 'react';
+import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
 
 import { Button } from '../../components/Button';
+import { Confirmation } from '../../components/Confirmation';
 import { ErrorNotice } from '../../components/ErrorNotice';
+import { TextField } from '../../components/fields';
 import type { Project } from '../../types/generated/Project';
+import { ProjectInfo } from './ProjectInfo';
 import { useRemoveProject, useRenameProject } from './useProjects';
 
 type Mode = 'view' | 'rename' | 'remove';
@@ -35,18 +38,7 @@ export function ProjectItem({ project, onRemoved }: Props) {
         <RenameForm project={project} onClose={close} />
       ) : (
         <div className="flex items-center gap-4">
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <h2 className="font-medium wrap-anywhere">{project.name}</h2>
-              <Status project={project} />
-              {project.technologies.length > 0 && (
-                <span className="text-muted text-xs">{project.technologies.join(', ')}</span>
-              )}
-            </div>
-            <p className="text-muted mt-0.5 font-mono text-[13px] break-all select-text">
-              {project.path}
-            </p>
-          </div>
+          <ProjectInfo project={project} />
           {mode === 'view' && (
             <div className="flex gap-2">
               <Button ref={renameButton} onClick={() => setMode('rename')}>
@@ -66,23 +58,6 @@ export function ProjectItem({ project, onRemoved }: Props) {
   );
 }
 
-function Status({ project }: { project: Project }) {
-  if (project.status === 'missing') {
-    return <span className="text-danger text-xs">Directory not found</span>;
-  }
-  if (project.status === 'inaccessible') {
-    return <span className="text-danger text-xs">Directory cannot be read</span>;
-  }
-  if (project.gitRoot === null) {
-    return <span className="text-muted text-xs">No Git repository</span>;
-  }
-  return (
-    <span className="text-accent text-xs wrap-anywhere">
-      {project.gitRoot === project.path ? 'Git' : `Part of Git repository ${project.gitRoot}`}
-    </span>
-  );
-}
-
 interface FormProps {
   project: Project;
   onClose: () => void;
@@ -91,7 +66,6 @@ interface FormProps {
 function RenameForm({ project, onClose }: FormProps) {
   const [name, setName] = useState(project.name);
   const rename = useRenameProject();
-  const inputId = useId();
 
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
@@ -106,18 +80,13 @@ function RenameForm({ project, onClose }: FormProps) {
         if (event.key === 'Escape') onClose();
       }}
     >
-      <label htmlFor={inputId} className="text-muted mb-1 block text-xs">
-        Project name
-      </label>
-      <div className="flex max-w-xl gap-2">
-        <input
-          id={inputId}
+      <div className="flex max-w-xl items-end gap-2">
+        <TextField
+          label="Project name"
           autoFocus
-          autoComplete="off"
           value={name}
           onFocus={(event) => event.target.select()}
           onChange={(event) => setName(event.target.value)}
-          className="border-line bg-bg min-w-0 flex-1 rounded-md border px-3 py-1.5 select-text"
         />
         <Button type="submit" variant="primary" busy={rename.isPending}>
           Save
@@ -135,38 +104,19 @@ function RenameForm({ project, onClose }: FormProps) {
 
 function RemoveConfirmation({ project, onClose, onRemoved }: FormProps & Props) {
   const remove = useRemoveProject(onRemoved);
-  const textId = useId();
-
   return (
-    <div
-      role="group"
-      aria-labelledby={textId}
-      className="mt-3"
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') onClose();
-      }}
-    >
-      <p id={textId} className="wrap-anywhere">
-        Remove {project.name} from AgentDesk? The directory and its files stay on this computer. Add
-        it again to restore it.
-      </p>
-      <div className="mt-2 flex gap-2">
-        <Button
-          variant="danger"
-          busy={remove.isPending}
-          onClick={() => remove.mutate(project.id)}
-        >
-          Remove project
-        </Button>
-        <Button autoFocus onClick={onClose}>
-          Cancel
-        </Button>
-      </div>
-      {remove.isError && (
-        <div className="mt-3">
-          <ErrorNotice title="The project was not removed" error={remove.error} />
-        </div>
-      )}
+    <div className="mt-3">
+      <Confirmation
+        confirmLabel="Remove project"
+        errorTitle="The project was not removed"
+        error={remove.error}
+        busy={remove.isPending}
+        onConfirm={() => remove.mutate(project.id)}
+        onCancel={onClose}
+      >
+        Remove {project.name} from AgentDesk and its workspaces? The directory and its files stay on
+        this computer. Add it again to restore it.
+      </Confirmation>
     </div>
   );
 }

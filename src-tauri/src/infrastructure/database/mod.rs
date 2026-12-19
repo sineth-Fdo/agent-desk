@@ -2,6 +2,7 @@
 
 pub mod projects;
 pub mod settings;
+pub mod workspaces;
 
 use std::fs;
 use std::io;
@@ -23,6 +24,7 @@ const BACKUPS_KEPT: usize = 3;
 const MIGRATIONS: &[&str] = &[
     include_str!("../../../migrations/0001_settings.sql"),
     include_str!("../../../migrations/0002_projects.sql"),
+    include_str!("../../../migrations/0003_workspaces.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]

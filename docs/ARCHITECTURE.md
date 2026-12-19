@@ -64,7 +64,7 @@ Rules:
 | - | - |
 | 1 | `app_info`, `settings_get`, `settings_set` |
 | 2 | `project_pick_directory`, `project_add`, `project_list`, `project_rename`, `project_remove` |
-| 3 | `workspace_create`, `workspace_update`, `workspace_delete`, `workspace_list`, `workspace_get`, `workspace_set_projects` |
+| 3 | `workspace_list`, `workspace_create`, `workspace_update`, `workspace_delete` |
 | 4 | `service_save`, `service_delete`, `service_start`, `service_stop`, `service_restart`, `workspace_start`, `workspace_stop`, `process_list`, `logs_subscribe`, `logs_search` |
 | 5 | `claude_status`, `claude_open_login`, `agent_save`, `session_create`, `agent_send_prompt`, `session_stop`, `session_list`, `agent_stream`, `approval_list`, `approval_decide` |
 | 6 | `events_query` |

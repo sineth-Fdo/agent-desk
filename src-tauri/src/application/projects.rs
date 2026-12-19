@@ -2,7 +2,8 @@ use std::path::{Path, PathBuf};
 
 use uuid::Uuid;
 
-use crate::domain::project::{InvalidName, Project, validate_name};
+use crate::domain::project::Project;
+use crate::domain::text::{InvalidText, validate_name};
 use crate::infrastructure::database::projects::{self as store, AddOutcome, ProjectRow};
 use crate::infrastructure::database::{Database, DatabaseError};
 use crate::infrastructure::project_files::{self, PathError};
@@ -12,7 +13,7 @@ pub enum ProjectError {
     #[error("{path}: {source}")]
     Path { path: String, source: PathError },
     #[error(transparent)]
-    Name(#[from] InvalidName),
+    Text(#[from] InvalidText),
     #[error("{path} is registered as {name}")]
     AlreadyRegistered { name: String, path: String },
     #[error("no active project has this ID")]

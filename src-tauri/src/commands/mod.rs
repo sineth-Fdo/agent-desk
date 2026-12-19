@@ -7,6 +7,7 @@
 pub mod app;
 pub mod projects;
 pub mod settings;
+pub mod workspaces;
 
 use tauri::{Builder, Runtime};
 
@@ -20,5 +21,9 @@ pub fn register<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         projects::project_remove,
         settings::settings_get,
         settings::settings_set,
+        workspaces::workspace_list,
+        workspaces::workspace_create,
+        workspaces::workspace_update,
+        workspaces::workspace_delete,
     ])
 }

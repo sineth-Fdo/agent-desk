@@ -31,6 +31,7 @@ Design decisions:
 
 - **A service belongs to a project, not a workspace.** If two workspaces share a project, they share its service, so it cannot be started twice on the same port. Profiles choose which services a workspace starts.
 - **Removing a project archives it.** It disappears from the UI, and its history remains readable. Adding the same path again restores it. Files on disk are never touched.
+- **A removed project keeps its workspace memberships.** They are hidden while it is archived, so restoring it also returns it to its workspaces. Deleting a workspace deletes only its memberships, never projects.
 - **Git state and technologies are not stored.** They are read from the directory each time projects are listed, so they cannot be out of date.
 - **Dependency cycles** are rejected in Rust when saving. SQLite only prevents a row from depending on itself.
 
@@ -68,7 +69,6 @@ CREATE TABLE workspaces (
 CREATE TABLE workspace_projects (
   workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
   project_id   TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-  position     INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (workspace_id, project_id)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX idx_workspace_projects_project ON workspace_projects(project_id);

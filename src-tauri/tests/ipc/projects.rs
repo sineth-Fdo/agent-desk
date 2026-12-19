@@ -5,7 +5,7 @@ use std::time::SystemTime;
 
 use serde_json::{Value, json};
 
-use super::{TestApp, invoke, start, start_in};
+use super::{TestApp, invoke, restart, start};
 
 /// A repository with a few files, outside AgentDesk's data directory.
 fn repository() -> (tempfile::TempDir, PathBuf) {
@@ -54,25 +54,16 @@ fn list(test: &TestApp) -> Vec<Value> {
 #[test]
 fn a_project_survives_a_restart() {
     let (_directory, path) = repository();
-    let TestApp {
-        _app: app,
-        window,
-        directory,
-    } = {
-        let test = start("main");
-        let added = add(&test, &path).unwrap();
-        assert_eq!(added["name"], "shop-api");
-        assert_eq!(added["path"], path.to_str().unwrap());
-        assert_eq!(added["gitRoot"], path.to_str().unwrap());
-        assert_eq!(added["technologies"], json!(["Express", "Node.js"]));
-        assert_eq!(added["status"], "available");
-        test
-    };
-    drop((app, window));
+    let test = start("main");
+    let added = add(&test, &path).unwrap();
+    assert_eq!(added["name"], "shop-api");
+    assert_eq!(added["path"], path.to_str().unwrap());
+    assert_eq!(added["gitRoot"], path.to_str().unwrap());
+    assert_eq!(added["technologies"], json!(["Express", "Node.js"]));
+    assert_eq!(added["status"], "available");
 
-    let data_dir = directory.path().to_owned();
-    let restarted = start_in(directory, data_dir, "main");
-    let projects = list(&restarted);
+    let test = restart(test);
+    let projects = list(&test);
     assert_eq!(projects.len(), 1);
     assert_eq!(projects[0]["name"], "shop-api");
 }

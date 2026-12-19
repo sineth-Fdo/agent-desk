@@ -7,14 +7,11 @@ import { ProjectsScreen } from './features/projects/ProjectsScreen';
 import { SettingsScreen } from './features/settings/SettingsScreen';
 import { useSettings } from './features/settings/useSettings';
 import { useTheme } from './features/settings/useTheme';
+import { WorkspaceFormScreen } from './features/workspaces/WorkspaceFormScreen';
+import { WorkspaceScreen } from './features/workspaces/WorkspaceScreen';
+import { WorkspacesScreen } from './features/workspaces/WorkspacesScreen';
 
 const planned = [
-  {
-    path: 'workspaces',
-    title: 'Workspaces',
-    purpose: 'Group the projects and services you use together.',
-    phase: 3,
-  },
   {
     path: 'agents',
     title: 'AI Agents',
@@ -52,6 +49,12 @@ export function App() {
         {planned.map(({ path, ...screen }) => (
           <Route key={path} path={path} element={<PlannedScreen {...screen} />} />
         ))}
+        <Route path="workspaces">
+          <Route index element={<WorkspacesScreen />} />
+          <Route path="new" element={<WorkspaceFormScreen />} />
+          <Route path=":id" element={<WorkspaceScreen />} />
+          <Route path=":id/edit" element={<WorkspaceFormScreen />} />
+        </Route>
         <Route path="projects" element={<ProjectsScreen />} />
         <Route path="settings" element={<SettingsScreen />} />
       </Route>

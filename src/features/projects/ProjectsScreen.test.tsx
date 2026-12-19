@@ -124,21 +124,21 @@ test('renames a project with the keyboard and returns focus', async () => {
   expect(screen.getByRole('textbox', { name: 'Project name' })).toHaveFocus();
   await userEvent.keyboard('Orders{Enter}');
   expect(ipc.renameProject).toHaveBeenCalledWith('1', 'Orders');
-  expect(await screen.findByRole('heading', { name: 'Orders' })).toBeInTheDocument();
+  expect(await screen.findByRole('listitem', { name: 'Orders' })).toBeInTheDocument();
   expect(button('Rename')).toHaveFocus();
 });
 
 test('keeps the typed name when renaming fails, and Escape cancels', async () => {
   vi.spyOn(ipc, 'renameProject').mockRejectedValue(
-    new IpcError({ code: 'INVALID_INPUT', message: 'Enter a name for the project.' }),
+    new IpcError({ code: 'INVALID_INPUT', message: 'Enter a name.' }),
   );
   const item = await openItem('Shop API');
   await userEvent.click(item.getByRole('button', { name: 'Rename' }));
   await userEvent.keyboard('{Backspace} {Enter}');
-  expect(await screen.findByRole('alert')).toHaveTextContent('Enter a name for the project.');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Enter a name.');
   expect(screen.getByRole('textbox')).toHaveValue(' ');
   await userEvent.type(screen.getByRole('textbox'), '{Escape}');
-  expect(screen.getByRole('heading', { name: 'Shop API' })).toBeInTheDocument();
+  expect(screen.getByRole('listitem', { name: 'Shop API' })).toBeInTheDocument();
 });
 
 test('removes a project only after confirmation', async () => {
