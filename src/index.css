@@ -11,6 +11,14 @@
   --muted: #9aa6ae;
   --accent: #5cc8b4;
   --danger: #f0857d;
+  --ansi-black: #7d8a93;
+  --ansi-red: #f0857d;
+  --ansi-green: #8fcf7f;
+  --ansi-yellow: #e0c06b;
+  --ansi-blue: #7fb2f0;
+  --ansi-magenta: #d79be8;
+  --ansi-cyan: #5cc8d8;
+  --ansi-white: #e6ebee;
 }
 
 [data-theme='light'] {
@@ -23,6 +31,14 @@
   --muted: #55626a;
   --accent: #0c7564;
   --danger: #b3342b;
+  --ansi-black: #55626a;
+  --ansi-red: #b3342b;
+  --ansi-green: #2c7a1f;
+  --ansi-yellow: #8a6100;
+  --ansi-blue: #1f5fae;
+  --ansi-magenta: #8b3a9e;
+  --ansi-cyan: #0b7285;
+  --ansi-white: #1a2126;
 }
 
 @theme inline {
@@ -47,4 +63,30 @@
     outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
+}
+
+/* Colors in the output of services, chosen so that each can be read on the panel color. */
+.ansi-black {
+  color: var(--ansi-black);
+}
+.ansi-red {
+  color: var(--ansi-red);
+}
+.ansi-green {
+  color: var(--ansi-green);
+}
+.ansi-yellow {
+  color: var(--ansi-yellow);
+}
+.ansi-blue {
+  color: var(--ansi-blue);
+}
+.ansi-magenta {
+  color: var(--ansi-magenta);
+}
+.ansi-cyan {
+  color: var(--ansi-cyan);
+}
+.ansi-white {
+  color: var(--ansi-white);
 }

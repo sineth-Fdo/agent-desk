@@ -1,5 +1,6 @@
+import { emit } from '@tauri-apps/api/event';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 
 import { ipc, IpcError } from './ipc';
 
@@ -39,4 +40,24 @@ test('wraps a plain-text rejection', async () => {
     code: 'INTERNAL',
     details: 'invalid args',
   });
+});
+
+test('stops passing events on when unsubscribed', async () => {
+  mockIPC(() => null, { shouldMockEvents: true });
+  const received: unknown[] = [];
+  const unsubscribe = ipc.onServiceStatus((status) => received.push(status));
+  await emit('service://status', 'first');
+  unsubscribe();
+  await emit('service://status', 'second');
+  expect(received).toEqual(['first']);
+});
+
+test('ends a log subscription, even one that has only just begun', async () => {
+  const calls: unknown[] = [];
+  mockIPC((command, args) => {
+    calls.push(command === 'log_follow' ? command : [command, args]);
+    return command === 'log_follow' ? 7 : null;
+  });
+  ipc.followLog('api', () => undefined, () => undefined)();
+  await vi.waitFor(() => expect(calls).toEqual(['log_follow', ['log_unfollow', { viewer: 7 }]]));
 });

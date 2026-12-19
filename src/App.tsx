@@ -1,15 +1,23 @@
+import { useEffect, useState } from 'react';
 import { Route, Routes } from 'react-router';
 
 import { AppLayout } from './components/AppLayout';
 import { PlannedScreen } from './components/PlannedScreen';
 import { DashboardScreen } from './features/dashboard/DashboardScreen';
+import { ProjectScreen } from './features/projects/ProjectScreen';
 import { ProjectsScreen } from './features/projects/ProjectsScreen';
+import { ClosingScreen } from './features/services/ClosingScreen';
+import { ServiceFormScreen } from './features/services/ServiceFormScreen';
+import { ServiceScreen } from './features/services/ServiceScreen';
+import { useServiceEvents } from './features/services/useServices';
 import { SettingsScreen } from './features/settings/SettingsScreen';
 import { useSettings } from './features/settings/useSettings';
 import { useTheme } from './features/settings/useTheme';
+import { ProfileFormScreen } from './features/workspaces/ProfileFormScreen';
 import { WorkspaceFormScreen } from './features/workspaces/WorkspaceFormScreen';
 import { WorkspaceScreen } from './features/workspaces/WorkspaceScreen';
 import { WorkspacesScreen } from './features/workspaces/WorkspacesScreen';
+import { ipc } from './services/ipc';
 
 const planned = [
   {
@@ -41,6 +49,10 @@ const planned = [
 export function App() {
   const settings = useSettings();
   useTheme(settings.data?.theme ?? 'dark');
+  useServiceEvents();
+  const [isClosing, setIsClosing] = useState(false);
+  useEffect(() => ipc.onClosing(() => setIsClosing(true)), []);
+  if (isClosing) return <ClosingScreen />;
 
   return (
     <Routes>
@@ -54,8 +66,16 @@ export function App() {
           <Route path="new" element={<WorkspaceFormScreen />} />
           <Route path=":id" element={<WorkspaceScreen />} />
           <Route path=":id/edit" element={<WorkspaceFormScreen />} />
+          <Route path=":id/profiles/new" element={<ProfileFormScreen />} />
+          <Route path=":id/profiles/:profileId" element={<ProfileFormScreen />} />
         </Route>
-        <Route path="projects" element={<ProjectsScreen />} />
+        <Route path="projects">
+          <Route index element={<ProjectsScreen />} />
+          <Route path=":projectId" element={<ProjectScreen />} />
+          <Route path=":projectId/services/new" element={<ServiceFormScreen />} />
+          <Route path=":projectId/services/:serviceId" element={<ServiceScreen />} />
+          <Route path=":projectId/services/:serviceId/edit" element={<ServiceFormScreen />} />
+        </Route>
         <Route path="settings" element={<SettingsScreen />} />
       </Route>
     </Routes>

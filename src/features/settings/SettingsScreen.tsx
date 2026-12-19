@@ -1,6 +1,7 @@
 import { ErrorNotice } from '../../components/ErrorNotice';
 import { Screen } from '../../components/Screen';
 import type { Theme } from '../../types/generated/Theme';
+import { RunnerSection } from './RunnerSection';
 import { useSaveSettings, useSettings } from './useSettings';
 
 const themes: { value: Theme; label: string }[] = [
@@ -46,6 +47,7 @@ export function SettingsScreen() {
         </fieldset>
       )}
       {save.isError && <ErrorNotice title="The theme was not saved" error={save.error} />}
+      <RunnerSection />
     </Screen>
   );
 }

@@ -13,8 +13,8 @@ AgentDesk uses one SQLite file, `agentdesk.db`, in the directory Tauri reports a
 
 - **Claude credentials**, or any output of `claude auth status` beyond sign-in state and method.
 - **Project source files.** Agent tool results contain file contents, so raw agent messages are not stored. Events keep only the tool name, path, status and a short summary.
-- **Secret values.** A service variable is either a literal, meant for non-secret values, or the name of a variable to take from the user's environment. Services can also reference an env file by path.
-- **Process output.** It goes to rotating log files.
+- **Secret values**, unless the user enters one. A service variable is either a literal, or the name of a variable to take from the user's environment. Literals are stored unencrypted, and the form says so. Services can also reference an env file by path. Its contents are read at each start and not stored.
+- **Process output.** It goes to log files.
 
 ## Relationships
 
@@ -32,6 +32,8 @@ Design decisions:
 - **A service belongs to a project, not a workspace.** If two workspaces share a project, they share its service, so it cannot be started twice on the same port. Profiles choose which services a workspace starts.
 - **Removing a project archives it.** It disappears from the UI, and its history remains readable. Adding the same path again restores it. Files on disk are never touched.
 - **A removed project keeps its workspace memberships.** They are hidden while it is archived, so restoring it also returns it to its workspaces. Deleting a workspace deletes only its memberships, never projects.
+- **Dependencies and profiles keep services of removed projects.** They are hidden and not started while the project is archived, and return with it. The cycle check includes them.
+- **A run's ID is also the name of its systemd scope.** No PID is stored, because PIDs are reused. The ID is recorded before the process starts, so a run cannot be missed after a crash.
 - **Git state and technologies are not stored.** They are read from the directory each time projects are listed, so they cannot be out of date.
 - **Dependency cycles** are rejected in Rust when saving. SQLite only prevents a row from depending on itself.
 
@@ -110,7 +112,7 @@ CREATE INDEX idx_service_dependencies_reverse ON service_dependencies(depends_on
 CREATE TABLE profiles (
   id           TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-  name         TEXT NOT NULL,
+  name         TEXT NOT NULL CHECK (length(trim(name)) > 0),
   is_default   INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
   UNIQUE (workspace_id, name)
 ) STRICT;
@@ -123,7 +125,9 @@ CREATE TABLE profile_services (
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX idx_profile_services_service ON profile_services(service_id);
 
--- Phase 4: process_runs is created without agent_run_id, which Phase 5 adds.
+-- process_runs already exists since Phase 4, for services only: without agent_run_id, and with
+-- service_id NOT NULL. Phase 5 rebuilds the table, because SQLite cannot relax a constraint.
+
 -- Phase 5 ------------------------------------------------------------------
 ALTER TABLE projects ADD COLUMN trusted_at INTEGER;  -- NULL: project settings not trusted
 
@@ -170,12 +174,10 @@ CREATE INDEX idx_agent_runs_session ON agent_runs(session_id, started_at);
 CREATE UNIQUE INDEX idx_agent_runs_one_active ON agent_runs(session_id) WHERE ended_at IS NULL;
 
 CREATE TABLE process_runs (
-  id             TEXT PRIMARY KEY,               -- also the systemd scope suffix
+  id             TEXT PRIMARY KEY,               -- also names the systemd scope
   service_id     TEXT REFERENCES services(id) ON DELETE CASCADE,
   agent_run_id   TEXT REFERENCES agent_runs(id) ON DELETE CASCADE,
   boot_id        TEXT NOT NULL,
-  scope_unit     TEXT,                           -- NULL in fallback containment
-  pid            INTEGER,
   started_at     INTEGER NOT NULL,
   ended_at       INTEGER,
   exit_code      INTEGER,
@@ -256,5 +258,6 @@ Current process and session states are not stored as columns. They live in the s
 
 ## Write load and retention
 
+- `process_runs` gets one row per start, and log files keep the latest 5 runs per service.
 - Agent events are inserted in batches, every 100 ms or 100 events, so a busy agent does not cause one disk sync per event.
 - Events older than 90 days are deleted at startup by default (configurable). Sessions, runs and tasks are kept.

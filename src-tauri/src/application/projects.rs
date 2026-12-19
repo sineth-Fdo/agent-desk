@@ -5,8 +5,9 @@ use uuid::Uuid;
 use crate::domain::project::Project;
 use crate::domain::text::{InvalidText, validate_name};
 use crate::infrastructure::database::projects::{self as store, AddOutcome, ProjectRow};
-use crate::infrastructure::database::{Database, DatabaseError};
+use crate::infrastructure::database::{Database, DatabaseError, services};
 use crate::infrastructure::project_files::{self, PathError};
+use crate::process::supervisor::Supervisor;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ProjectError {
@@ -16,6 +17,8 @@ pub enum ProjectError {
     Text(#[from] InvalidText),
     #[error("{path} is registered as {name}")]
     AlreadyRegistered { name: String, path: String },
+    #[error("services of the project are active")]
+    ServicesActive,
     #[error("no active project has this ID")]
     NotFound,
     #[error("reading the project directory did not finish")]
@@ -85,8 +88,21 @@ pub async fn rename(database: &Database, id: String, name: &str) -> Result<(), P
     found.then_some(()).ok_or(ProjectError::NotFound)
 }
 
-/// Hides the project from AgentDesk. Its directory is not touched.
-pub async fn remove(database: &Database, id: String) -> Result<(), ProjectError> {
+/// Hides the project from AgentDesk. Its directory is not touched. Refused while one of its services
+/// is active, because nobody could see or stop it any more.
+pub async fn remove(
+    database: &Database,
+    supervisor: &Supervisor,
+    id: String,
+) -> Result<(), ProjectError> {
+    supervisor.statuses().await;
+    let project_id = id.clone();
+    let services = database
+        .call(move |connection| services::ids_of_project(connection, &project_id))
+        .await?;
+    if services.iter().any(|service| supervisor.is_active(service)) {
+        return Err(ProjectError::ServicesActive);
+    }
     let found = database
         .call(move |connection| store::archive(connection, &id))
         .await?;

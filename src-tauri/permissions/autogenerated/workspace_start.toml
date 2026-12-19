@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-workspace-start"
+description = "Enables the workspace_start command without any pre-configured scope."
+commands.allow = ["workspace_start"]
+
+[[permission]]
+identifier = "deny-workspace-start"
+description = "Denies the workspace_start command without any pre-configured scope."
+commands.deny = ["workspace_start"]

@@ -46,5 +46,5 @@ pub async fn project_rename(
 
 #[tauri::command]
 pub async fn project_remove(state: State<'_, AppState>, id: String) -> Result<(), AppError> {
-    Ok(application::projects::remove(state.database()?, id).await?)
+    Ok(application::projects::remove(state.database()?, state.supervisor()?, id).await?)
 }

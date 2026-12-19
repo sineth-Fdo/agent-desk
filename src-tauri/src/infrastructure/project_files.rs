@@ -5,6 +5,7 @@ use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
+use crate::domain::env_file::{self, InvalidLine};
 use crate::domain::project::ProjectStatus;
 use crate::domain::technology;
 
@@ -66,6 +67,72 @@ pub fn to_text(path: PathBuf) -> Result<String, PathError> {
     path.into_os_string()
         .into_string()
         .map_err(|_| PathError::NotUnicode)
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum InsideError {
+    #[error("it does not exist")]
+    NotFound,
+    #[error("it is not a directory")]
+    NotADirectory,
+    #[error("it is not a file")]
+    NotAFile,
+    #[error("it leads out of the project")]
+    Outside,
+    #[error("it cannot be read")]
+    Unreadable,
+    /// Names the last valid variable instead of showing the line, which can contain a secret.
+    #[error("the line after {0} is not a valid variable")]
+    InvalidLine(String),
+}
+
+impl From<io::Error> for InsideError {
+    fn from(error: io::Error) -> Self {
+        match error.kind() {
+            ErrorKind::NotFound => Self::NotFound,
+            ErrorKind::NotADirectory => Self::NotADirectory,
+            _ => Self::Unreadable,
+        }
+    }
+}
+
+/// The real location of a directory in a project. Symlinks may not lead out of the project.
+pub fn resolve_inside(project: &Path, relative: &str) -> Result<PathBuf, InsideError> {
+    let path = real_path_inside(project, relative)?;
+    if path.is_dir() {
+        Ok(path)
+    } else {
+        Err(InsideError::NotADirectory)
+    }
+}
+
+fn real_path_inside(project: &Path, relative: &str) -> Result<PathBuf, InsideError> {
+    let project = project.canonicalize()?;
+    let path = project.join(relative).canonicalize()?;
+    if path.starts_with(&project) {
+        Ok(path)
+    } else {
+        Err(InsideError::Outside)
+    }
+}
+
+/// Reads an environment file in the project. `inherited` looks up variables that it refers to.
+pub fn read_env_file(
+    project: &Path,
+    relative: &str,
+    inherited: impl Fn(&str) -> Option<String>,
+) -> Result<Vec<(String, String)>, InsideError> {
+    let path = real_path_inside(project, relative)?;
+    if !path.is_file() {
+        return Err(InsideError::NotAFile);
+    }
+    let mut text = String::new();
+    File::open(&path)?
+        .take(MAX_MANIFEST_BYTES)
+        .read_to_string(&mut text)?;
+    env_file::parse(&text, inherited).map_err(|InvalidLine { after }| {
+        InsideError::InvalidLine(after.unwrap_or_else(|| "the start".to_owned()))
+    })
 }
 
 pub fn inspect(path: &Path) -> Inspection {
@@ -216,6 +283,54 @@ mod tests {
 
         fs::write(package.join(".git"), "gitdir: /elsewhere\n").unwrap();
         assert_eq!(git_root(&package), Some(package));
+    }
+
+    #[test]
+    fn paths_in_a_project_cannot_lead_out_of_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("app");
+        fs::create_dir_all(project.join("web")).unwrap();
+        fs::write(directory.path().join("secret.env"), "A=1").unwrap();
+        symlink(directory.path(), project.join("link")).unwrap();
+
+        let real = project.canonicalize().unwrap();
+        assert_eq!(resolve_inside(&project, "").unwrap(), real);
+        assert_eq!(resolve_inside(&project, "web").unwrap(), real.join("web"));
+        for outside in ["link", "..", "/"] {
+            let result = resolve_inside(&project, outside);
+            assert!(matches!(result, Err(InsideError::Outside)), "{outside}");
+        }
+        assert!(matches!(
+            read_env_file(&project, "link/secret.env", |_| None),
+            Err(InsideError::Outside)
+        ));
+        assert!(matches!(
+            resolve_inside(&project, "absent"),
+            Err(InsideError::NotFound)
+        ));
+        assert!(matches!(
+            read_env_file(&project, "web", |_| None),
+            Err(InsideError::NotAFile)
+        ));
+    }
+
+    #[test]
+    fn env_files_are_read_without_revealing_their_contents_in_errors() {
+        let directory = tempfile::tempdir().unwrap();
+        let write = |text: &str| fs::write(directory.path().join(".env"), text).unwrap();
+        write("\u{feff}A=1\n# comment\nexport B='two words'\n");
+        let variables = read_env_file(directory.path(), ".env", |_| None).unwrap();
+        assert_eq!(
+            variables,
+            [("A", "1"), ("B", "two words")].map(|(k, v)| (k.to_owned(), v.to_owned()))
+        );
+
+        write("A=1\nhunter2 is the password\n");
+        let error = read_env_file(directory.path(), ".env", |_| None).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "the line after A is not a valid variable"
+        );
     }
 
     #[test]

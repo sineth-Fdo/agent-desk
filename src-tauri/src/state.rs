@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use crate::error::AppError;
 use crate::infrastructure::database::{DATABASE_FILE, Database};
+use crate::process::supervisor::{StatusListener, Supervisor};
 
 /// State shared by all commands.
 ///
@@ -9,16 +10,30 @@ use crate::infrastructure::database::{DATABASE_FILE, Database};
 /// every command that needs the database returns the reason.
 pub struct AppState {
     data_dir: PathBuf,
-    database: Result<Database, AppError>,
+    core: Result<Core, AppError>,
+}
+
+struct Core {
+    database: Database,
+    supervisor: Supervisor,
 }
 
 impl AppState {
-    pub fn initialize(data_dir: PathBuf) -> Self {
-        let database = Database::open(&data_dir.join(DATABASE_FILE)).map_err(|error| {
-            tracing::error!(%error, "could not open the database");
-            AppError::from(error)
-        });
-        Self { data_dir, database }
+    pub fn initialize(data_dir: PathBuf, listener: StatusListener) -> Self {
+        let core = Database::open(&data_dir.join(DATABASE_FILE))
+            .map(|database| Core {
+                supervisor: Supervisor::new(
+                    database.clone(),
+                    data_dir.join("logs").join("services"),
+                    listener,
+                ),
+                database,
+            })
+            .map_err(|error| {
+                tracing::error!(%error, "could not open the database");
+                AppError::from(error)
+            });
+        Self { data_dir, core }
     }
 
     pub fn data_dir(&self) -> &Path {
@@ -26,6 +41,14 @@ impl AppState {
     }
 
     pub fn database(&self) -> Result<&Database, AppError> {
-        self.database.as_ref().map_err(Clone::clone)
+        Ok(&self.core()?.database)
+    }
+
+    pub fn supervisor(&self) -> Result<&Supervisor, AppError> {
+        Ok(&self.core()?.supervisor)
+    }
+
+    fn core(&self) -> Result<&Core, AppError> {
+        self.core.as_ref().map_err(Clone::clone)
     }
 }

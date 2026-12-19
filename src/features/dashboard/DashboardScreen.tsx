@@ -1,5 +1,6 @@
 import { ErrorNotice } from '../../components/ErrorNotice';
 import { Screen } from '../../components/Screen';
+import { RunningServices } from '../services/RunningServices';
 import { ProjectsSummary } from './ProjectsSummary';
 import { useAppInfo } from './useAppInfo';
 
@@ -8,6 +9,7 @@ export function DashboardScreen() {
 
   return (
     <Screen title="Dashboard">
+      <RunningServices />
       <ProjectsSummary />
       {info.isPending && <p className="text-muted">Loading…</p>}
       {info.isError && (

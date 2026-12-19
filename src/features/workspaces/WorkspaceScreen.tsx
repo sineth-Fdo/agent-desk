@@ -3,21 +3,22 @@ import { useNavigate, useParams } from 'react-router';
 
 import { Button, ButtonLink } from '../../components/Button';
 import { Confirmation } from '../../components/Confirmation';
+import { LoadState } from '../../components/LoadState';
 import { Screen } from '../../components/Screen';
 import { ProjectInfo } from '../projects/ProjectInfo';
-import { LoadState } from './LoadState';
 import { UnknownWorkspace } from './UnknownWorkspace';
+import { WorkspaceServices } from './WorkspaceServices';
 import { useDeleteWorkspace, useWorkspaceData, type WorkspaceWithProjects } from './useWorkspaces';
 
 export function WorkspaceScreen() {
   const { id } = useParams();
-  const state = useWorkspaceData();
-  const workspace = state.data?.workspaces.find((candidate) => candidate.id === id);
+  const { data, loading } = useWorkspaceData();
+  const workspace = data?.workspaces.find((candidate) => candidate.id === id);
 
-  const loadState = <LoadState {...state} />;
+  const loadState = <LoadState title="Workspaces could not be loaded" {...loading} />;
   if (workspace) return <Details workspace={workspace} loadState={loadState} />;
   // After a failed refresh the list can be out of date, so it does not prove anything.
-  if (state.data && !state.error) return <UnknownWorkspace />;
+  if (data && !loading.error) return <UnknownWorkspace />;
   return <Screen title="Workspace">{loadState}</Screen>;
 }
 
@@ -69,6 +70,7 @@ function Details({ workspace, loadState }: DetailsProps) {
           {workspace.description}
         </p>
       )}
+      <WorkspaceServices workspace={workspace} />
       <section aria-labelledby="workspace-projects">
         <h2 id="workspace-projects" className="mb-2 font-medium">
           Projects
@@ -79,7 +81,7 @@ function Details({ workspace, loadState }: DetailsProps) {
           <ul className="border-line bg-panel divide-line divide-y rounded-md border">
             {workspace.projects.map((project) => (
               <li key={project.id} className="px-4 py-3">
-                <ProjectInfo project={project} />
+                <ProjectInfo project={project} link />
               </li>
             ))}
           </ul>

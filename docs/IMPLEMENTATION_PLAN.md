@@ -39,12 +39,11 @@ Checked against crates.io and the npm registry on 19 December 2026. Exact versio
 | **rusqlite** | **0.43** | **typescript** | **6.0** |
 | rusqlite_migration | 2.9 | tailwindcss | 4.3 |
 | notify | 9.0 | @xyflow/react | 13.1 |
-| ts-rs | 12.0 | @xterm/xterm | 6.0 |
-| tracing | 0.1 | monaco-editor | 0.58 |
-| thiserror | 2.0 | @tanstack/react-query | 5.108 |
-| | | zustand | 5.1 |
-| | | react-router | 8.5 |
-| | | vitest | 5.1 |
+| ts-rs | 12.0 | monaco-editor | 0.58 |
+| tracing | 0.1 | @tanstack/react-query | 5.108 |
+| thiserror | 2.0 | react-router | 8.5 |
+| rustix | 1 | vitest | 5.1 |
+| shell-words | 1 | | |
 
 Two packages are deliberately not the latest:
 
@@ -74,7 +73,7 @@ Tauri and React scaffold, navigation, dark theme, error type, generated types, S
 **Status:** complete, 19 December 2026. Left for later phases:
 
 - `SIGTERM`, such as at logout, ends AgentDesk without its shutdown sequence. SQLite recovers by itself, but Phase 4 must handle the signal so that services are stopped.
-- The end-to-end check of the real window was run by hand with a script. It becomes an automated WebdriverIO test in Phase 4.
+- The end-to-end check of the real window was run by hand with a script. It becomes an automated WebdriverIO test in Phase 10.
 
 ### Phase 2: Projects
 Directory picker, path validation, Git and technology detection, missing-directory state, archive and restore.
@@ -109,6 +108,29 @@ The largest phase, built in this order:
 
 **Done when:** a test frontend and backend can be started, observed and stopped individually and together, and an automated test confirms that no process survives, including one that detaches with `setsid`.
 
+**Status:** complete, 19 December 2026. Both parts of the criterion are covered by automated tests with real processes in `src-tauri/tests/services/`, and were repeated by hand in the release build, including closing the window, `SIGTERM` and recovery after `SIGKILL`.
+
+Changes to the design, explained in ARCHITECTURE:
+
+- A stop signals every process of the scope, not only the process group.
+- The log viewer is our own component, because xterm.js conflicts with the content security policy. Zustand was not needed either.
+- `process_runs` has no PID or scope column, and covers services only until Phase 5 rebuilds it.
+- The command names differ from the first design. The `data://changed` event is not needed yet.
+- The automated end-to-end test moved to Phase 10. It needs the `webkit2gtk-driver` package, which the development machine's apt sources do not offer.
+
+Measured in the release build with a service that prints 5,000 colored lines per second while its log is open: 5% of one CPU core for AgentDesk and 85% for the web view, which had to draw without a graphics card. The window stayed usable.
+
+Known limitations:
+
+- Many tools print colors only to a terminal, so their logs have none unless a variable such as `FORCE_COLOR=1` is set for the service.
+- A line appears once it is complete. A prompt without a line break is not shown until the service ends.
+- The output of a service that survived a crash of AgentDesk cannot be shown any more. The service can only be stopped.
+- Without systemd scopes, a detached process that clears its environment is missed.
+- Containers belong to Docker, not to the service that started them. `docker compose up` stops its containers when it is asked to end, but containers stay if it has to be killed or was started with `-d`.
+- Stopping a workspace does not stop dependencies in projects outside it.
+- If AgentDesk ends without a signal it can handle, for example because the display is gone, services keep running. The next start finds them and offers to stop them.
+- Forms discard unsaved changes without asking.
+
 ### Phase 5: Claude Code
 Starts with a short test against the real CLI that records sample output for fixtures and confirms: stream message shapes, `SIGINT` and `SIGTERM` behavior, resume, the approval hook, and `--setting-sources`. It uses a small amount of the signed-in account's usage limits, so it runs only with the user's agreement.
 Then: detection, sign-in status, agents, sessions, runs, trust, approvals.
@@ -137,10 +159,10 @@ End-to-end tests, security review, performance, database recovery, leave-running
 ## Testing
 
 - **Rust unit tests:** state machines, graph checks, path validation, stream parsing.
-- **Rust integration tests:** a small fixture binary that can print, listen on a port, ignore `SIGTERM`, spawn detached children, crash or hang. Tests run it in real scopes.
+- **Rust integration tests:** a small Python script that can print, listen on a port, ignore `SIGTERM`, spawn detached children, exit or hang. Tests run it in real scopes.
 - **Frontend tests:** Vitest with the `services/` layer replaced by a mock.
 - **Agent tests:** a fake `claude` executable that replays recorded output. No account needed.
-- **End-to-end:** WebdriverIO with the Tauri service, for a few critical flows, from Phase 4.
+- **End-to-end:** WebdriverIO with the Tauri service, for a few critical flows, from Phase 10. Until then, each phase is checked by hand in the release build.
 
 ## Risks
 
@@ -150,6 +172,6 @@ End-to-end tests, security review, performance, database recovery, leave-running
 | `--bare` becomes the default for `-p` | Documented as planned | High | Watch release notes; see ARCHITECTURE section 5.6 |
 | Parallel agents exhaust subscription limits | High | Medium | Show limits and errors clearly; cap parallel runs |
 | Agents conflict in a shared working tree | Medium | Medium | Warn when a second session starts in the same project, until worktrees exist |
-| WebKitGTK slows down with Monaco and heavy logs | Medium | Medium | Load Monaco on demand, batch logs, measure in Phase 4 |
+| WebKitGTK slows down with Monaco and heavy logs | Medium | Medium | Load Monaco on demand. Logs are batched and were measured in Phase 4. |
 | A package built on Ubuntu 26.04 does not run on older systems | High | Low for personal use | Build releases in an Ubuntu 22.04 container |
 | Third-party terms restrict distribution | Only if distributed | High | Review Anthropic's terms before offering AgentDesk to others |

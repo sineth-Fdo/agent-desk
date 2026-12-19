@@ -1,6 +1,6 @@
 # Architecture
 
-Linux is the only supported platform for the MVP. Platform-specific code is confined to `process/` and `infrastructure/files.rs`, so macOS and Windows can be added later.
+Linux is the only supported platform for the MVP. Platform-specific code is confined to `process/`, `infrastructure/files.rs` and the signal handling in `lib.rs`, so macOS and Windows can be added later.
 
 ## 1. System overview
 
@@ -14,16 +14,16 @@ Linux is the only supported platform for the MVP. Platform-specific code is conf
 │  commands/        thin handlers: deserialize, call a use case, map errors       │
 │  application/     use cases: projects, workspaces, services, agents, tasks      │
 │  domain/          types, state machines, validation, graph checks (no I/O)      │
-│  process/         supervisor, systemd scopes, log pipeline, port inspection     │
+│  process/         supervisor, scopes, environment, log pipeline, ports          │
 │  agents/          AgentRuntime trait, Claude Code runtime, event normalizer     │
-│  infrastructure/  SQLite, git, login-shell environment, external IDE            │
+│  infrastructure/  SQLite, project files, git, external IDE                      │
 └──────────┬───────────────────────┬──────────────────────────┬───────────────────┘
            │                       │                          │
      SQLite + log files      dev services              claude -p processes
      (app data directory)    (one scope each)          (one scope per run)
 ```
 
-Dependencies point inward: `commands → application → domain`. The `process`, `agents` and `infrastructure` modules implement traits that `application` uses. A trait is introduced only where a test double or a second implementation is needed: `AgentRuntime`, `ProcessLauncher` and `Clock`. Repositories are concrete types tested against in-memory SQLite.
+Dependencies point inward: `commands → application → domain`. A trait is introduced only where a test double or a second implementation is needed, which so far is only planned for `AgentRuntime`. The supervisor is tested with real processes, and the repositories with real SQLite databases.
 
 ## 2. Technology decisions
 
@@ -32,7 +32,8 @@ Dependencies point inward: `commands → application → domain`. The `process`,
 | SQLite access | `rusqlite` (bundled) with `rusqlite_migration`, not SQLx | One local user and one file. SQLx's async pool and compile-time query database add build complexity without a benefit here. Calls run in `spawn_blocking`. |
 | Shared types | `ts-rs` generates TypeScript from Rust types | `tauri-specta` for Tauri 2 is still a release candidate. `npm run check:bindings` fails if the generated files are stale. |
 | Backend data in React | TanStack Query | Caching and invalidation for command results. Addition to the original stack. |
-| Live state in React | One small Zustand store | Process and session states pushed from Rust. Addition to the original stack. |
+| Live state in React | The same TanStack Query cache | Service states pushed from Rust are merged into the cached list by version. This list is loaded once and never dropped. The separate Zustand store that was planned is not needed. |
+| Log viewer | Own component with a small ANSI color parser, not xterm.js | xterm.js adds `<style>` elements at runtime, which the content security policy blocks. Logs need colors and scrolling, not a terminal. |
 | Package manager | npm | Ships with Node. A project `.npmrc` pins the public registry. |
 | Process containment | systemd user scopes | Process groups alone leak detached children. See section 4. |
 | Git | The `git` executable, called with argument arrays | Matches the user's configuration, hooks and credentials. `git2` would add a second implementation of Git behavior. |
@@ -44,8 +45,8 @@ Three mechanisms, each with one purpose:
 | Mechanism | Used for | Examples |
 | - | - | - |
 | Commands (`invoke`) | Request/response, all mutations | `project_add`, `service_start`, `agent_send_prompt` |
-| Channels | Ordered, high-volume streams | `logs_subscribe(processId)`, `agent_stream(sessionId)` |
-| Events (`listen`) | Small, low-rate broadcasts | `process://state`, `session://state`, `approval://requested`, `data://changed` |
+| Channels | Ordered, high-volume streams | `log_follow(serviceId)`, `agent_stream(sessionId)` |
+| Events (`listen`) | Small, low-rate broadcasts | `service://status`, `app://closing`, later `session://state`, `approval://requested` |
 
 Tauri's documentation states that its event system is not designed for low latency or high throughput, which is why logs and agent output use channels.
 
@@ -53,9 +54,10 @@ Rules:
 
 - A command must be registered, listed in `build.rs` and allowed in `capabilities/main.json`. Otherwise Tauri rejects the call before the handler runs.
 - Every command returns `Result<T, AppError>`, where `AppError` is `{ code, message, details? }`. `code` is a closed enum the UI can switch on, such as `PATH_NOT_FOUND`, `PORT_IN_USE`, `INVALID_TRANSITION` or `CLI_NOT_FOUND`.
-- The frontend sends IDs, not paths or command lines. Paths and commands enter through a few validated commands (`project_add`, `service_save`).
+- The frontend sends IDs, not paths or command lines. Paths and commands enter through a few validated commands (`project_add`, `service_create`, `service_update`).
 - A state event carries the full new state and a version number. A view that mounts late calls the matching `*_list` command, then applies events with a higher version.
-- `data://changed { entity, id }` tells TanStack Query what to refetch. It is needed once Rust changes data by itself (Phase 4). Until then, the screen that makes a change refetches.
+- The webview may listen to events, but not send them.
+- The screen that makes a change refetches. Rust changes only states by itself so far, and those have their own event. A `data://changed { entity, id }` event is added when Rust also changes stored data by itself, at the earliest in Phase 5.
 - What AgentDesk can read from a project directory (whether it exists, its Git root, its technologies) is never stored. `project_list` reads it each time, and the UI asks again when the window gets focus.
 
 ### Command surface by phase
@@ -65,7 +67,7 @@ Rules:
 | 1 | `app_info`, `settings_get`, `settings_set` |
 | 2 | `project_pick_directory`, `project_add`, `project_list`, `project_rename`, `project_remove` |
 | 3 | `workspace_list`, `workspace_create`, `workspace_update`, `workspace_delete` |
-| 4 | `service_save`, `service_delete`, `service_start`, `service_stop`, `service_restart`, `workspace_start`, `workspace_stop`, `process_list`, `logs_subscribe`, `logs_search` |
+| 4 | `service_list`, `service_get`, `service_create`, `service_update`, `service_delete`, `service_status_list`, `service_start`, `service_stop`, `service_restart`, `workspace_start`, `workspace_stop`, `profile_list`, `profile_create`, `profile_update`, `profile_delete`, `log_follow`, `log_unfollow`, `log_search`, `runner_status`, `app_force_close` |
 | 5 | `claude_status`, `claude_open_login`, `agent_save`, `session_create`, `agent_send_prompt`, `session_stop`, `session_list`, `agent_stream`, `approval_list`, `approval_decide` |
 | 6 | `events_query` |
 | 7 | `git_status`, `git_diff`, `git_log`, `project_open_in_ide` |
@@ -81,6 +83,8 @@ Each managed process starts in its own systemd user scope and its own process gr
 systemd-run --user --scope --collect --quiet --unit=agentdesk-<processRunId> -- <command> <args…>
 ```
 
+The scope also gets a fixed description, because systemd would otherwise write the whole command line to the system log.
+
 With `--scope`, `systemd-run` replaces itself with the target command. The PID AgentDesk spawned is therefore the service's PID, and stdout, stderr and the environment are inherited normally.
 
 This was tested on the development machine with a process that starts one ordinary child and one child that calls `setsid`, as build daemons do:
@@ -92,81 +96,111 @@ This was tested on the development machine with a process that starts one ordina
 
 Starting a trivial command in a scope took about 25 ms.
 
-**Fallback.** Where no systemd user session exists, AgentDesk uses process groups and an `AGENTDESK_RUN_ID` environment marker to find detached descendants through `/proc`. Settings shows that containment is reduced.
+At startup, AgentDesk runs `cat /proc/self/cgroup` in a scope. This shows whether scopes work and in which cgroup directory systemd creates them. `cgroup.kill` needs Linux 5.14.
+
+A start counts as done only when the process is inside its scope. If it were stopped before that, systemd would keep the empty scope.
+
+**Fallback.** Every process also gets an `AGENTDESK_RUN_ID` environment variable, which its children inherit. Where scopes are not available, AgentDesk finds the processes of a run through `/proc` by this variable. A process that clears its environment is missed, so Settings shows that containment is reduced.
 
 ### 4.2 Supervisor
 
-One Tokio task (an actor) owns each process. It is the only code that can change that process's state, so transitions cannot race. Other code sends it messages and reads state from a `watch` channel.
+One Tokio task owns each run of a service. It is the only code that can change the state, so transitions cannot race. Other code sends it stop requests and reads the state from a `watch` channel.
 
 ```
 STOPPED ──start──▶ STARTING ──ready──▶ RUNNING ──stop──▶ STOPPING ──exited──▶ STOPPED
                       │                   │
                       └──error/timeout────┴──unexpected exit──▶ FAILED ──start──▶ STARTING
+                         (by way of STOPPING if processes are left)
 
 UNKNOWN: set only at startup, when a previous run's scope still exists
          ──stop──▶ STOPPING      ──scope gone──▶ STOPPED
 ```
 
-Any other transition returns `INVALID_TRANSITION`. `FAILED` always has a reason: `spawn_error`, `port_in_use`, `startup_timeout`, `exited { code }`, `signaled { signal }` or `dependency_failed`. Stopping a service in `STARTING` is allowed and moves it to `STOPPING`.
+Starting a service that is starting or running, and stopping one that is stopped, do nothing. A start is rejected with `INVALID_TRANSITION` while the service is stopping, while it is `UNKNOWN`, and while AgentDesk is closing. `FAILED` always has a reason and a message: `spawn_error`, `port_in_use`, `startup_timeout`, `exited`, `signaled` or `dependency_failed`. Stopping a service in `STARTING` is allowed and moves it to `STOPPING`.
+
+When the process that AgentDesk started ends by itself:
+
+| Exit | Processes left | Result |
+| - | - | - |
+| Code other than 0, or a signal | Any | `FAILED`. What is left is stopped. |
+| Code 0 | Some | Still running. Some commands put their work into the background. |
+| Code 0 | None | `FAILED`, because a service should not end by itself |
 
 **Ready** means:
 
-- With an expected port: a process *inside this service's cgroup* is listening on it.
-- Without one: the process is still alive after a short settling period (default 2 s).
+- With an expected port: a process *that belongs to this run* is listening on it. A container's port is opened by Docker and does not count, so the port has to be left empty. The message after the time limit says so.
+- Without one: the process is still alive after 2 s.
 
 If the startup timeout (default 60 s, configurable per service) passes first, the service is stopped and marked `FAILED`.
 
 ### 4.3 Stop sequence
 
-1. Send `SIGTERM` to the process group.
-2. Wait for the cgroup to become empty (default 10 s).
+1. Send `SIGTERM` to every process in the scope.
+2. Wait for the scope to become empty (default 10 s, configurable per service).
 3. Write to `cgroup.kill`. The UI reports that the stop was forced.
 
-The process counts as stopped when its cgroup is empty, not when the first PID exits.
+A service counts as stopped when its scope is empty, not when the first PID exits.
+
+Step 1 reaches detached processes too. With a signal to the process group only, they would always be killed after the full waiting time. Each process is signalled through a pidfd, and its membership is checked after the pidfd is opened, so a reused PID cannot be hit.
 
 ### 4.4 Ports
 
-Before a start, AgentDesk looks for a listener on the expected port in `/proc/net/tcp` and `/proc/net/tcp6`. If it finds one, the start fails with `PORT_IN_USE` and names the owning process where that is readable. AgentDesk never kills a process because of the port it uses.
+Before a start, AgentDesk looks for a listener on the expected port in `/proc/net/tcp` and `/proc/net/tcp6`. If it finds one, the service becomes `FAILED(port_in_use)`, and the message names the owning process where that is readable. AgentDesk never kills a process because of the port it uses.
 
-Some dev servers pick another port when theirs is busy. If a service listens only on a different port, the UI shows the actual port.
+Some dev servers pick another port when theirs is busy. The UI shows the ports that the service really uses. A service with an expected port fails if it only opens a different one, and the message names that port.
 
 ### 4.5 Workspace start
 
-Dependencies form a graph that is checked for cycles when saved. Start runs in topological order, with independent services in parallel. Each service waits until its dependencies are `RUNNING`. Stop runs in reverse. If a dependency fails, its dependents become `FAILED(dependency_failed)` and unrelated services continue.
+Dependencies form a graph that is checked for cycles when saved. They can cross projects. Starting a service also starts what it depends on. Independent services start in parallel, and each one waits until its dependencies are `RUNNING`. If a dependency fails, its dependents become `FAILED(dependency_failed)` and unrelated services continue.
+
+The user chooses a profile or all services of the workspace's projects. The workspace's default profile, if it has one, is preselected. Stopping a workspace stops all services of its projects, dependents first. Dependencies in projects outside the workspace keep running, because something else may use them.
+
+A service that is running cannot be deleted, and its project cannot be removed.
 
 ### 4.6 Environment
 
 Applications launched from the desktop do not inherit `PATH` changes made in shell startup files. On the development machine, the desktop session finds `claude`, `git` and `code`, but **not `node`, `npm` or `bun`**, because nvm and bun are configured only in `.bashrc`.
 
-At startup AgentDesk runs the user's login shell once (`$SHELL -ilc`), reads its environment, and uses it for child processes. The call has a 10 s timeout and falls back to the inherited environment with a visible warning. Captured values are kept in memory and are never logged or sent to the UI.
+At startup AgentDesk runs the user's login shell once (`$SHELL -ilc`), reads its environment, and uses it for services. The call has a 10 s timeout and falls back to the inherited environment with a warning in Settings. Changes to the startup files count after AgentDesk is restarted. Captured values are kept in memory and are never logged or sent to the UI.
 
-Per-service variables are applied on top. This also covers per-service toolchains, for example a different `JAVA_HOME`.
+The variables of the service's env file are applied on top, then the ones from its form. This also covers per-service toolchains, for example a different `JAVA_HOME`.
+
+Env files are read by AgentDesk's own small parser (`domain/env_file.rs`). Tools disagree about details of this format, so it follows what most of them accept, and changes values as little as possible:
+
+| In the file | Result |
+| - | - |
+| Unquoted text, such as `My App`, `it's` or `{"k": 1}` | Kept. A `#` begins a comment only after a space. |
+| `${NAME}` | Replaced by an earlier variable of the file or one of the login environment, except between `'` or `` ` ``. |
+| `$` in any other place, such as in `pa$word` | Kept |
+| `\n`, `\"` and similar | Replaced only between `"` |
 
 ### 4.7 Logs
 
 ```
-stdout/stderr → reader task → ring buffer (per process) → batcher (50 ms / 64 KB) → Channel → UI
+stdout/stderr → reader tasks → ring buffer (per service) → batcher (50 ms / 64 KB) → Channel → UI
                                      └→ rotating log file
 ```
 
 - The reader never waits for the UI. A slow view loses old lines and shows how many were skipped, and the service never blocks on a full pipe.
-- Lines longer than 16 KB are split. Invalid UTF-8 is replaced.
-- Logs are stored in files, not SQLite. The latest 5 runs per service are kept.
+- The ring buffer holds up to 5,000 lines or 4 MB. Both outputs are merged in the order in which they arrive.
+- Lines longer than 16 KB are split. Invalid UTF-8 is replaced. Of a line that is overwritten with `\r`, such as a progress bar, only the last text is kept.
+- Logs are stored in files, not SQLite: `logs/services/<service id>/<run id>.log`, at most two parts of 20 MB per run. The latest 5 runs per service are kept. Deleting a service deletes them.
+- The viewer shows the latest run, also after a restart of AgentDesk. The search reads the log file of that run and shows the last 500 matches.
 - The log viewer is read-only. An interactive terminal needs a PTY and is a separate feature, outside the MVP.
 
 ### 4.8 Startup and shutdown
 
-**Startup:** open the database, run migrations, reconcile old processes, load the environment, show the window, then check tools in the background. The window does not wait for the Claude Code check.
+**Startup:** open the database, run migrations and show the window. Finding scopes, reconciling old processes and loading the environment happen in the background. Commands that depend on them wait.
 
 Reconciliation handles every `process_runs` row that has no end time:
 
 - The boot ID differs: the machine restarted. Mark it ended.
 - Same boot, scope gone: mark it ended with an unknown exit code.
-- Same boot, scope still exists (AgentDesk crashed): show it as `UNKNOWN` and offer **Stop**. AgentDesk cannot reattach to its output.
+- Same boot, scope still has processes (AgentDesk crashed): show it as `UNKNOWN` and offer **Stop**. AgentDesk cannot reattach to its output.
 
 Scope names are unique per run, so a reused PID can never be mistaken for a managed process.
 
-**Shutdown:** refuse new starts, stop everything in parallel using the sequence above, write final states, checkpoint the database, exit. The window shows progress and a **Force stop** button.
+**Shutdown** begins when the window is closed, or on `SIGTERM`, `SIGINT` or `SIGHUP`: refuse new starts, stop everything in parallel using the sequence above, including what an earlier session left, write the final states, exit. This also applies when no service is active, because a start can be on its way. The window shows what is still running and a **Kill them now** button. A second signal has the same effect.
 
 Only "Stop managed processes on exit" is offered at first. Leaving processes running is deferred: once AgentDesk exits, the pipes it reads close, and a service that writes to stdout can fail. Supporting it safely requires services to log directly to files (Phase 10).
 
@@ -274,7 +308,7 @@ Runtimes describe processes but do not spawn them, so every provider gets the sa
 - `features/<name>/` holds screens, components and hooks for one module. Shared primitives live in `components/`.
 - Only `services/` imports `@tauri-apps/api`. Tests replace that one layer.
 - Monaco and its workers are bundled. The `@monaco-editor/react` default loads Monaco from a CDN, which the content security policy blocks.
-- xterm.js renders logs, because dev servers emit ANSI colors.
+- The log viewer appends lines in blocks, so a new batch does not render the old ones again. It keeps following the output until the user scrolls up.
 - React Flow shows agents, tasks, projects and dependencies. It does not show agent-to-agent communication, because the runtime does not expose any.
 
 ## 7. Sources

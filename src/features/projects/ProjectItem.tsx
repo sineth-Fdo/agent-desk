@@ -38,7 +38,7 @@ export function ProjectItem({ project, onRemoved }: Props) {
         <RenameForm project={project} onClose={close} />
       ) : (
         <div className="flex items-center gap-4">
-          <ProjectInfo project={project} />
+          <ProjectInfo project={project} link />
           {mode === 'view' && (
             <div className="flex gap-2">
               <Button ref={renameButton} onClick={() => setMode('rename')}>

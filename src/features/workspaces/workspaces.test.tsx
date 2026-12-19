@@ -4,18 +4,11 @@ import { beforeEach, expect, test, vi } from 'vitest';
 
 import { queryKeys } from '../../lib/queryKeys';
 import { ipc, IpcError } from '../../services/ipc';
+import { mockIpc, project } from '../../test/mockIpc';
 import { renderApp } from '../../test/renderApp';
 import type { Project } from '../../types/generated/Project';
 import type { Workspace } from '../../types/generated/Workspace';
 
-const project = (id: string, name: string): Project => ({
-  id,
-  name,
-  path: `/code/${id}`,
-  status: 'available',
-  gitRoot: `/code/${id}`,
-  technologies: [],
-});
 const shop: Workspace = {
   id: 'shop',
   name: 'Shop',
@@ -30,8 +23,7 @@ let workspaces: Workspace[];
 beforeEach(() => {
   projects = [project('api', 'Shop API'), project('ui', 'UI Library'), project('web', 'Shop Web')];
   workspaces = [shop];
-  vi.spyOn(ipc, 'appInfo').mockRejectedValue(new Error('not used here'));
-  vi.spyOn(ipc, 'getSettings').mockResolvedValue({ theme: 'dark' });
+  mockIpc();
   vi.spyOn(ipc, 'listProjects').mockImplementation(() => Promise.resolve(projects));
   vi.spyOn(ipc, 'listWorkspaces').mockImplementation(() => Promise.resolve(workspaces));
   vi.spyOn(ipc, 'createWorkspace').mockImplementation((details) => {

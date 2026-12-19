@@ -1,13 +1,13 @@
 import { Link } from 'react-router';
 
 import { ButtonLink } from '../../components/Button';
+import { LoadState } from '../../components/LoadState';
 import { Screen } from '../../components/Screen';
-import { LoadState } from './LoadState';
 import { useWorkspaceData } from './useWorkspaces';
 
 export function WorkspacesScreen() {
-  const state = useWorkspaceData();
-  const workspaces = state.data?.workspaces ?? [];
+  const { data, loading } = useWorkspaceData();
+  const workspaces = data?.workspaces ?? [];
 
   return (
     <Screen
@@ -18,8 +18,8 @@ export function WorkspacesScreen() {
         </ButtonLink>
       }
     >
-      <LoadState {...state} />
-      {state.data && workspaces.length === 0 && (
+      <LoadState title="Workspaces could not be loaded" {...loading} />
+      {data && workspaces.length === 0 && (
         <p className="text-muted max-w-prose">
           No workspaces yet. A workspace groups the projects you work on together, such as a
           frontend and its backend.

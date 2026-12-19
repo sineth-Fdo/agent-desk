@@ -3,7 +3,9 @@
 use serde::Serialize;
 use ts_rs::TS;
 
+use crate::application::profiles::ProfileError;
 use crate::application::projects::ProjectError;
+use crate::application::services::ServiceError;
 use crate::application::workspaces::WorkspaceError;
 use crate::domain::text::InvalidText;
 use crate::infrastructure::database::DatabaseError;
@@ -18,6 +20,7 @@ pub enum ErrorCode {
     DatabaseUnavailable,
     Internal,
     InvalidInput,
+    InvalidTransition,
     NameTaken,
     NotFound,
     PathNotADirectory,
@@ -36,6 +39,16 @@ pub struct AppError {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub details: Option<String>,
+}
+
+impl AppError {
+    fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+            details: None,
+        }
+    }
 }
 
 impl From<DatabaseError> for AppError {
@@ -73,6 +86,10 @@ impl From<ProjectError> for AppError {
             ProjectError::AlreadyRegistered { name, .. } => (
                 ErrorCode::ProjectExists,
                 format!("This directory is already registered as \u{201c}{name}\u{201d}."),
+            ),
+            ProjectError::ServicesActive => (
+                ErrorCode::InvalidTransition,
+                "Services of this project are still running. Stop them first.".to_owned(),
             ),
             ProjectError::NotFound => (
                 ErrorCode::NotFound,
@@ -121,11 +138,7 @@ impl From<ProjectError> for AppError {
 
 impl From<InvalidText> for AppError {
     fn from(problem: InvalidText) -> Self {
-        Self {
-            code: ErrorCode::InvalidInput,
-            message: problem.to_string(),
-            details: None,
-        }
+        Self::new(ErrorCode::InvalidInput, problem.to_string())
     }
 }
 
@@ -144,10 +157,73 @@ impl From<WorkspaceError> for AppError {
                 "One of the chosen projects is no longer registered.",
             ),
         };
-        Self {
-            code,
-            message: message.to_owned(),
-            details: None,
-        }
+        Self::new(code, message)
+    }
+}
+
+impl From<ServiceError> for AppError {
+    fn from(error: ServiceError) -> Self {
+        let (code, message) = match error {
+            ServiceError::Database(error) => return error.into(),
+            ServiceError::Invalid(problem) => {
+                return Self::new(ErrorCode::InvalidInput, problem.to_string());
+            }
+            ServiceError::Start(problem) => {
+                return Self::new(ErrorCode::InvalidTransition, problem.to_string());
+            }
+            ServiceError::Cycle(names) => {
+                let names = names.join(" \u{2192} ");
+                return Self::new(
+                    ErrorCode::InvalidInput,
+                    format!("These services would wait for each other: {names}."),
+                );
+            }
+            ServiceError::Log(problem) => {
+                return Self {
+                    details: Some(problem),
+                    ..Self::new(ErrorCode::Internal, "The log could not be read.")
+                };
+            }
+            ServiceError::NameTaken => (
+                ErrorCode::NameTaken,
+                "Another service of this project already has this name. Choose a different one.",
+            ),
+            ServiceError::NotFound => (ErrorCode::NotFound, "This service no longer exists."),
+            ServiceError::UnknownDependency => (
+                ErrorCode::NotFound,
+                "One of the chosen dependencies no longer exists.",
+            ),
+            ServiceError::Active => (
+                ErrorCode::InvalidTransition,
+                "This service is still running. Stop it first.",
+            ),
+            ServiceError::WorkspaceNotFound => (
+                ErrorCode::NotFound,
+                "This workspace or profile no longer exists.",
+            ),
+            ServiceError::NothingToStart => {
+                (ErrorCode::InvalidInput, "There are no services to start.")
+            }
+        };
+        Self::new(code, message)
+    }
+}
+
+impl From<ProfileError> for AppError {
+    fn from(error: ProfileError) -> Self {
+        let (code, message) = match error {
+            ProfileError::Database(error) => return error.into(),
+            ProfileError::Text(problem) => return problem.into(),
+            ProfileError::NameTaken => (
+                ErrorCode::NameTaken,
+                "Another profile of this workspace already has this name. Choose a different one.",
+            ),
+            ProfileError::NotFound => (ErrorCode::NotFound, "This profile no longer exists."),
+            ProfileError::UnknownService => (
+                ErrorCode::NotFound,
+                "One of the chosen services is no longer in this workspace.",
+            ),
+        };
+        Self::new(code, message)
     }
 }

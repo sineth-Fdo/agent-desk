@@ -12,8 +12,9 @@ const base = 'shrink-0 rounded-md border px-3 py-1.5';
 interface Props extends Omit<ComponentProps<'button'>, 'disabled'> {
   variant?: keyof typeof styles;
   /**
-   * The action is running. Clicks are ignored, but the button keeps keyboard focus. The `disabled`
-   * attribute would take it away, and the user would have to start again at the top of the window.
+   * The action is running or not possible right now. Clicks are ignored, but the button keeps
+   * keyboard focus. The `disabled` attribute would take it away, and the user would have to start
+   * again at the top of the window.
    */
   busy?: boolean;
 }

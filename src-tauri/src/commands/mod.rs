@@ -5,7 +5,9 @@
 //! command except the directory chooser, which needs a real window.
 
 pub mod app;
+pub mod profiles;
 pub mod projects;
+pub mod services;
 pub mod settings;
 pub mod workspaces;
 
@@ -25,5 +27,25 @@ pub fn register<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         workspaces::workspace_create,
         workspaces::workspace_update,
         workspaces::workspace_delete,
+        services::service_list,
+        services::service_get,
+        services::service_create,
+        services::service_update,
+        services::service_delete,
+        services::service_status_list,
+        services::service_start,
+        services::service_stop,
+        services::service_restart,
+        services::workspace_start,
+        services::workspace_stop,
+        services::log_follow,
+        services::log_unfollow,
+        services::log_search,
+        services::runner_status,
+        services::app_force_close,
+        profiles::profile_list,
+        profiles::profile_create,
+        profiles::profile_update,
+        profiles::profile_delete,
     ])
 }

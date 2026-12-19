@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-workspace-stop"
+description = "Enables the workspace_stop command without any pre-configured scope."
+commands.allow = ["workspace_stop"]
+
+[[permission]]
+identifier = "deny-workspace-stop"
+description = "Denies the workspace_stop command without any pre-configured scope."
+commands.deny = ["workspace_stop"]

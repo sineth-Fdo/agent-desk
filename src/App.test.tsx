@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, test, vi } from 'vitest';
 
 import { ipc, IpcError } from './services/ipc';
+import { mockIpc } from './test/mockIpc';
 import { renderApp } from './test/renderApp';
 
 const info = {
@@ -17,11 +18,9 @@ const databaseError = new IpcError({
 });
 
 beforeEach(() => {
+  mockIpc();
   vi.spyOn(ipc, 'appInfo').mockResolvedValue(info);
-  vi.spyOn(ipc, 'getSettings').mockResolvedValue({ theme: 'dark' });
   vi.spyOn(ipc, 'setSettings').mockResolvedValue(null);
-  vi.spyOn(ipc, 'listProjects').mockResolvedValue([]);
-  vi.spyOn(ipc, 'listWorkspaces').mockResolvedValue([]);
 });
 
 test('shows the data returned by Rust', async () => {

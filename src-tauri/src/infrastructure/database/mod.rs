@@ -1,6 +1,9 @@
 //! The SQLite connection, migrations and backups.
 
+pub mod process_runs;
+pub mod profiles;
 pub mod projects;
+pub mod services;
 pub mod settings;
 pub mod workspaces;
 
@@ -25,6 +28,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../../migrations/0001_settings.sql"),
     include_str!("../../../migrations/0002_projects.sql"),
     include_str!("../../../migrations/0003_workspaces.sql"),
+    include_str!("../../../migrations/0004_services.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]

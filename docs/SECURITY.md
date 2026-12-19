@@ -19,13 +19,13 @@ AgentDesk runs commands and AI agents against real source code, as the logged-in
 | Threat | Control |
 | - | - |
 | Malicious text in a log or diff runs script in the webview and calls commands | Strict content security policy with no remote origins and no inline scripts. Untrusted text is never rendered as HTML. Commands take IDs, not command lines. |
-| Shell injection through service configuration | Executable plus argument array, never a shell string. NUL bytes are rejected. A user who wants a shell must configure `bash` explicitly. |
+| Shell injection through service configuration | The command is split into a program and arguments when it is saved, and started without a shell. NUL bytes are rejected, and shell operators such as `&&`, `;` and `>` are refused with an explanation. A user who wants a shell must configure `bash -c` explicitly. |
 | Path traversal | Paths are canonicalized, must exist, and must be directories. A service subdirectory or env file must still be inside its project after symlinks are resolved. |
 | Opening a repository runs its code | Adding a project only reads top-level file names, `package.json` and the location of `.git`. Nothing is executed, not even Git. |
 | A repository's Claude settings run code in `-p` mode | Project trust. See below. |
 | An agent approves its own request | The hook bridge can only submit requests. Decisions come only from the UI. |
-| Secrets appear in logs or the UI | Environment values are never logged or sent to the UI. Literal service variables are shown only in that service's edit form. |
-| Killing an unrelated process | Only processes in AgentDesk's own scopes are signalled, never by port or by a stored PID. |
+| Secrets appear in logs or the UI | Environment values are never logged or sent to the UI. Literal service variables are sent only to that service's edit form, not with lists. An error in an env file names the last valid variable, not the text of the line. The types that hold values cannot be printed for debugging. Command lines are kept out of the system log. |
+| Killing an unrelated process | Only processes of AgentDesk's own runs are signalled, never by port or by a stored PID. Membership is checked again for each process, through a handle that a reused PID cannot redirect. |
 | Git operation destroys work | Only read commands are used. `GIT_OPTIONAL_LOCKS=0` avoids interfering with the user's own Git commands. |
 | Git runs a program configured by a repository | Diffs use `--no-ext-diff` and `--no-textconv`, and `core.fsmonitor` is disabled for AgentDesk's calls. |
 
@@ -63,19 +63,22 @@ Agents can use the `default` (ask), `acceptEdits` and `plan` permission modes. `
 
 ## Tauri configuration
 
-- One window with one capability file that lists each permission individually, with no wildcards.
+- One window with one capability file that lists each permission individually, with no wildcards. The webview may listen to events, but not send them.
 - The shell, filesystem and HTTP plugins are not installed. The dialog plugin is used only for choosing a directory, and only from Rust: the webview has no permission for it.
 - Navigation to remote URLs is blocked. No screen has external links yet. When one does, they will open in the system browser after a scheme check (`http` and `https` only).
 - The devtools are disabled in release builds.
 
 ## Local files
 
-- The data directory has mode `0700`, so other users cannot reach anything in it. The database and its backups also have mode `0600`.
+- The data directory has mode `0700`, so other users cannot reach anything in it. The database, its backups and the service logs also have mode `0600`.
 - The hook socket is in `$XDG_RUNTIME_DIR/agentdesk/` with mode `0600`, and the peer's user ID is checked.
 
 ## Known limits
 
-- Service logs contain whatever the service prints, including secrets. AgentDesk cannot recognize these reliably and does not claim to.
+- Service logs contain whatever the service prints, including secrets. AgentDesk cannot recognize these reliably and does not claim to. They are kept for the latest 5 runs, or until the service is deleted.
+- Literal service variables are stored unencrypted in the database. Secrets belong in the login environment or an env file.
+- A service gets the user's whole login environment, as it would in a terminal.
+- The arguments of a command are visible to other programs while it runs, as for any process. Secrets do not belong there.
 - Approval summaries show what the agent asked to run. They cannot show everything the command will do.
 - `unsafe` Rust is denied at the crate level. Any exception needs a comment explaining why it is sound.
 

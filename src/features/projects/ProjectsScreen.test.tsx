@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, test, vi } from 'vitest';
 
 import { ipc, IpcError } from '../../services/ipc';
+import { mockIpc } from '../../test/mockIpc';
 import { renderApp } from '../../test/renderApp';
 import type { Project } from '../../types/generated/Project';
 
@@ -21,8 +22,7 @@ let registered: Project[];
 
 beforeEach(() => {
   registered = [api];
-  vi.spyOn(ipc, 'appInfo').mockRejectedValue(new Error('not used here'));
-  vi.spyOn(ipc, 'getSettings').mockResolvedValue({ theme: 'dark' });
+  mockIpc();
   vi.spyOn(ipc, 'listProjects').mockImplementation(() => Promise.resolve(registered));
   vi.spyOn(ipc, 'pickProjectDirectory').mockResolvedValue(web.path);
   vi.spyOn(ipc, 'addProject').mockImplementation(() => {

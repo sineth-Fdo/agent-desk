@@ -4,7 +4,7 @@ AgentDesk is a local desktop application for running a multi-project development
 
 It is built with Tauri 2, Rust, React and SQLite. There is no hosted backend and no AgentDesk account. AI agents run through the Claude Code CLI installed on your machine, which needs a network connection and your own Anthropic sign-in.
 
-**Status:** Phase 3 (workspaces) is complete. You can register existing repositories and group them into workspaces. Services and agents are not implemented yet.
+**Status:** Phase 4 (services) is complete. You can register existing repositories, group them into workspaces, and start, watch and stop their dev services, one by one or together. Agents are not implemented yet.
 
 ## Documentation
 
@@ -46,5 +46,6 @@ npm run tauri dev
 ## What AgentDesk does not do
 
 - It never copies, moves or deletes your repositories. Removing a project only removes its registration.
+- It never ends a process that it did not start itself, for example because of the port it uses.
 - It never asks for, reads or stores Claude credentials.
 - It never commits, pushes, resets or discards Git changes.

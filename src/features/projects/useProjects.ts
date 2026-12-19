@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { queryKeys } from '../../lib/queryKeys';
+import { queryKeys, reloadSetup } from '../../lib/queryKeys';
 import { ipc } from '../../services/ipc';
 
 export function useProjects() {
@@ -21,13 +21,8 @@ function useProjectMutation<Input, Output>(
   return useMutation({
     mutationFn,
     onSuccess,
-    // Also after a failure: the project may have been removed in the meantime. Workspaces contain
-    // only registered projects, so they change too.
-    onSettled: () =>
-      Promise.all([
-        client.invalidateQueries({ queryKey: queryKeys.projects }),
-        client.invalidateQueries({ queryKey: queryKeys.workspaces }),
-      ]),
+    // Also after a failure: the project may have been removed in the meantime.
+    onSettled: () => reloadSetup(client),
   });
 }
 

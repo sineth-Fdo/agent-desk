@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { queryKeys } from '../../lib/queryKeys';
+import { combineQueries } from '../../components/LoadState';
+import { queryKeys, reloadSetup } from '../../lib/queryKeys';
 import { ipc } from '../../services/ipc';
 import type { Project } from '../../types/generated/Project';
 import type { Workspace } from '../../types/generated/Workspace';
@@ -32,14 +33,7 @@ export function useWorkspaceData() {
       })),
     };
   }
-  return {
-    data,
-    error: workspaces.error ?? projects.error,
-    retry: () => {
-      if (workspaces.isError) void workspaces.refetch();
-      if (projects.isError) void projects.refetch();
-    },
-  };
+  return { data, loading: combineQueries(workspaces, projects) };
 }
 
 /** Creates a workspace if `id` is null. Resolves to the workspace's ID. */
@@ -51,7 +45,7 @@ export function useSaveWorkspace() {
       await ipc.updateWorkspace(id, details);
       return id;
     },
-    onSettled: () => client.invalidateQueries({ queryKey: queryKeys.workspaces }),
+    onSettled: () => reloadSetup(client),
   });
 }
 
@@ -61,6 +55,6 @@ export function useDeleteWorkspace(onDeleted: () => void) {
   return useMutation({
     mutationFn: (id: string) => ipc.deleteWorkspace(id),
     onSuccess: onDeleted,
-    onSettled: () => client.invalidateQueries({ queryKey: queryKeys.workspaces }),
+    onSettled: () => reloadSetup(client),
   });
 }

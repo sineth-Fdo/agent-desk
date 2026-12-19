@@ -23,7 +23,8 @@ Run these in `src-tauri/`:
 
 | Command | Purpose |
 | - | - |
-| `cargo test` | Rust tests. Also regenerates `src/types/generated/`. |
+| `cargo test` | Rust tests. Also regenerates `src/types/generated/`. Needs `python3`. |
+| `cargo test --test services` | Only the tests that start real processes |
 | `cargo clippy --all-targets -- -D warnings` | Lints |
 | `cargo fmt --check` | Formatting |
 
@@ -40,6 +41,14 @@ Only one instance runs at a time. Starting a second one focuses the first, even 
 ## Logs
 
 Logs go to the terminal and to `logs/` in the data directory, one file per day, kept for 7 days. Set the level with `AGENTDESK_LOG`, for example `AGENTDESK_LOG=agentdesk_lib=debug`.
+
+The output of services is not part of these files. It is in `logs/services/<service id>/`, one file per run.
+
+## Service tests
+
+The tests in `src-tauri/tests/services/` start `tests/fixtures/service.py` in systemd scopes, like the application does. They use temporary directories and free ports. Where no systemd user session exists, for example in a container, they use the reduced containment instead.
+
+To see the scopes of a running AgentDesk, use `systemctl --user list-units 'agentdesk-*'`.
 
 ## Adding a command
 

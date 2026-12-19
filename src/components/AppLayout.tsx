@@ -9,7 +9,7 @@ import {
   Settings,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 
 import { useAppInfo } from '../features/dashboard/useAppInfo';
@@ -31,7 +31,7 @@ export function AppLayout() {
   const main = useRef<HTMLElement>(null);
   const previousPath = useRef(pathname);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (previousPath.current === pathname || !main.current) return;
     previousPath.current = pathname;
     // All screens share this element, so it would keep the scroll position of the previous one.
