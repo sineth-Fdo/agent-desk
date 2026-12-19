@@ -1,12 +1,13 @@
 //! The SQLite connection, migrations and backups.
 
+pub mod projects;
 pub mod settings;
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::Connection;
 use rusqlite_migration::{M, Migrations};
@@ -19,7 +20,10 @@ pub const DATABASE_FILE: &str = "agentdesk.db";
 const BACKUPS_KEPT: usize = 3;
 
 /// Applied in order. Never edit or reorder an entry that has been released.
-const MIGRATIONS: &[&str] = &[include_str!("../../../migrations/0001_settings.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../../../migrations/0001_settings.sql"),
+    include_str!("../../../migrations/0002_projects.sql"),
+];
 
 #[derive(Debug, thiserror::Error)]
 pub enum DatabaseError {
@@ -153,6 +157,13 @@ impl Database {
         connection.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
         Ok(())
     }
+}
+
+/// The current time as stored in the database: Unix milliseconds, UTC.
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis() as i64)
 }
 
 fn schema_version(connection: &Connection) -> Result<u32, DatabaseError> {

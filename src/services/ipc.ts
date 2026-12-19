@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import type { AppError } from '../types/generated/AppError';
 import type { AppInfo } from '../types/generated/AppInfo';
 import type { AppSettings } from '../types/generated/AppSettings';
+import type { Project } from '../types/generated/Project';
 
 /** A failed command. `code` is stable; `message` is written for the user. */
 export class IpcError extends Error {
@@ -38,6 +39,12 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
 /** The only place in the frontend that talks to Rust. */
 export const ipc = {
   appInfo: () => call<AppInfo>('app_info'),
+  /** Opens the system's directory chooser. Resolves to `null` if the user cancels. */
+  pickProjectDirectory: () => call<string | null>('project_pick_directory'),
+  addProject: (path: string) => call<Project>('project_add', { path }),
+  listProjects: () => call<Project[]>('project_list'),
+  renameProject: (id: string, name: string) => call<null>('project_rename', { id, name }),
+  removeProject: (id: string) => call<null>('project_remove', { id }),
   getSettings: () => call<AppSettings>('settings_get'),
   setSettings: (settings: AppSettings) => call<null>('settings_set', { settings }),
 };

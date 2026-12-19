@@ -1,6 +1,14 @@
-import { QueryClient } from '@tanstack/react-query';
+import { focusManager, QueryClient } from '@tanstack/react-query';
 
-/** The backend is local: a failed call will fail again, and data changes only when Rust says so. */
+// By default only a hidden page that becomes visible counts as focused. A desktop window usually
+// stays visible behind others, so use the window's own focus event.
+focusManager.setEventListener((setFocused) => {
+  const onFocus = () => setFocused();
+  window.addEventListener('focus', onFocus);
+  return () => window.removeEventListener('focus', onFocus);
+});
+
+/** The backend is local: a failed call will fail again, and most data changes only through Rust. */
 export function createQueryClient() {
   return new QueryClient({
     defaultOptions: {

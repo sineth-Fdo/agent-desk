@@ -1,12 +1,9 @@
-import { QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
 import { beforeEach, expect, test, vi } from 'vitest';
 
-import { App } from './App';
-import { createQueryClient } from './lib/queryClient';
 import { ipc, IpcError } from './services/ipc';
+import { renderApp } from './test/renderApp';
 
 const info = {
   version: '0.1.0',
@@ -19,20 +16,11 @@ const databaseError = new IpcError({
   details: 'disk I/O error',
 });
 
-function renderApp(path = '/') {
-  render(
-    <QueryClientProvider client={createQueryClient()}>
-      <MemoryRouter initialEntries={[path]}>
-        <App />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
-}
-
 beforeEach(() => {
   vi.spyOn(ipc, 'appInfo').mockResolvedValue(info);
   vi.spyOn(ipc, 'getSettings').mockResolvedValue({ theme: 'dark' });
   vi.spyOn(ipc, 'setSettings').mockResolvedValue(null);
+  vi.spyOn(ipc, 'listProjects').mockResolvedValue([]);
 });
 
 test('shows the data returned by Rust', async () => {
@@ -45,7 +33,7 @@ test('shows the data returned by Rust', async () => {
 test('every navigation item opens its screen', async () => {
   const user = userEvent.setup();
   renderApp();
-  const links = screen.getAllByRole('link');
+  const links = within(screen.getByRole('navigation')).getAllByRole('link');
   expect(links.map((link) => link.textContent)).toEqual([
     'Dashboard',
     'Workspaces',

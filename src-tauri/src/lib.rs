@@ -25,6 +25,7 @@ pub fn run() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_single_instance::init(
         |app, _arguments, _directory| focus_main_window(app),
     ));
+    let builder = builder.plugin(tauri_plugin_dialog::init());
     commands::register(builder)
         .setup(|app| Ok(setup(app)?))
         .build(tauri::generate_context!())

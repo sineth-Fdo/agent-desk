@@ -1,9 +1,7 @@
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
-use super::DatabaseError;
+use super::{DatabaseError, now_ms};
 
 pub fn get(connection: &Connection, key: &str) -> Result<Option<String>, DatabaseError> {
     Ok(connection
@@ -26,10 +24,4 @@ pub fn set<T: Serialize>(
         params![key, json, now_ms()],
     )?;
     Ok(())
-}
-
-fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_millis() as i64)
 }

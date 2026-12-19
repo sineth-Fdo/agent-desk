@@ -1,0 +1,42 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+
+import { ipc } from '../../services/ipc';
+
+const projectsKey = ['projects'];
+
+export function useProjects() {
+  return useQuery({
+    queryKey: projectsKey,
+    queryFn: ipc.listProjects,
+    // Directories change outside AgentDesk, so look again whenever the user comes back.
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  });
+}
+
+function useProjectMutation<Input, Output>(mutationFn: (input: Input) => Promise<Output>) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn,
+    // Also after a failure: the project may have been removed in the meantime.
+    onSettled: () => client.invalidateQueries({ queryKey: projectsKey }),
+  });
+}
+
+/** Asks for a directory and registers it. Does nothing if the user cancels. */
+export function useAddProject() {
+  return useProjectMutation(async () => {
+    const path = await ipc.pickProjectDirectory();
+    return path === null ? null : ipc.addProject(path);
+  });
+}
+
+export function useRenameProject() {
+  return useProjectMutation(({ id, name }: { id: string; name: string }) =>
+    ipc.renameProject(id, name),
+  );
+}
+
+export function useRemoveProject() {
+  return useProjectMutation((id: string) => ipc.removeProject(id));
+}

@@ -21,7 +21,7 @@ AgentDesk runs commands and AI agents against real source code, as the logged-in
 | Malicious text in a log or diff runs script in the webview and calls commands | Strict content security policy with no remote origins and no inline scripts. Untrusted text is never rendered as HTML. Commands take IDs, not command lines. |
 | Shell injection through service configuration | Executable plus argument array, never a shell string. NUL bytes are rejected. A user who wants a shell must configure `bash` explicitly. |
 | Path traversal | Paths are canonicalized, must exist, and must be directories. A service subdirectory or env file must still be inside its project after symlinks are resolved. |
-| Opening a repository runs its code | Adding a project only reads file names and manifests. Nothing is executed. |
+| Opening a repository runs its code | Adding a project only reads top-level file names, `package.json` and the location of `.git`. Nothing is executed, not even Git. |
 | A repository's Claude settings run code in `-p` mode | Project trust. See below. |
 | An agent approves its own request | The hook bridge can only submit requests. Decisions come only from the UI. |
 | Secrets appear in logs or the UI | Environment values are never logged or sent to the UI. Literal service variables are shown only in that service's edit form. |
@@ -64,7 +64,7 @@ Agents can use the `default` (ask), `acceptEdits` and `plan` permission modes. `
 ## Tauri configuration
 
 - One window with one capability file that lists each permission individually, with no wildcards.
-- The shell, filesystem and HTTP plugins are not installed. The dialog plugin is used only for choosing a directory.
+- The shell, filesystem and HTTP plugins are not installed. The dialog plugin is used only for choosing a directory, and only from Rust: the webview has no permission for it.
 - Navigation to remote URLs is blocked. No screen has external links yet. When one does, they will open in the system browser after a scheme check (`http` and `https` only).
 - The devtools are disabled in release builds.
 

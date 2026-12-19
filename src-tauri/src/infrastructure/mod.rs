@@ -3,3 +3,4 @@
 pub mod database;
 pub mod files;
 pub mod logging;
+pub mod project_files;

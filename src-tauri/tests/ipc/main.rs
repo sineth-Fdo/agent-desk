@@ -1,5 +1,7 @@
 //! Calls the commands the way the webview does, through the real capability file.
 
+mod projects;
+
 use std::path::PathBuf;
 
 use agentdesk_lib::{commands, state::AppState};
@@ -66,7 +68,7 @@ fn app_info_returns_structured_data() {
     let info = invoke(&test, "app_info", json!({})).unwrap();
     assert_eq!(info["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(info["dataDir"], test.directory.path().to_str().unwrap());
-    assert_eq!(info["database"]["schemaVersion"], 1);
+    assert_eq!(info["database"]["schemaVersion"], 2);
 }
 
 #[test]

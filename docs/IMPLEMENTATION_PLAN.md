@@ -80,6 +80,12 @@ Tauri and React scaffold, navigation, dark theme, error type, generated types, S
 Directory picker, path validation, Git and technology detection, missing-directory state, archive and restore.
 **Done when:** a project survives a restart, and a test proves that removing it leaves the directory unchanged.
 
+**Status:** complete, 19 December 2026. Notes:
+
+- Git state and technologies are read from disk instead of stored, so the `projects` table is smaller than first designed.
+- A project whose directory was moved is shown as "Directory not found". To continue, remove it and add the new location, which creates a new project. Moving a registration to a new path can be added when projects have history worth keeping (Phase 5).
+- Project commands are configured as services in Phase 4.
+
 ### Phase 3: Workspaces
 Create, edit and delete workspaces and choose their projects.
 **Done when:** a workspace with several repositories survives a restart.

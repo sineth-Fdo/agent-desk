@@ -3,5 +3,14 @@
   "identifier": "main",
   "description": "Everything the main window may call. Add permissions one at a time.",
   "windows": ["main"],
-  "permissions": ["allow-app-info", "allow-settings-get", "allow-settings-set"]
+  "permissions": [
+    "allow-app-info",
+    "allow-project-pick-directory",
+    "allow-project-add",
+    "allow-project-list",
+    "allow-project-rename",
+    "allow-project-remove",
+    "allow-settings-get",
+    "allow-settings-set"
+  ]
 }

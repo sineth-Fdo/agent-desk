@@ -1,9 +1,19 @@
 import type { ReactNode } from 'react';
 
-export function Screen({ title, children }: { title: string; children: ReactNode }) {
+interface Props {
+  title: string;
+  /** Shown to the right of the title. */
+  actions?: ReactNode;
+  children: ReactNode;
+}
+
+export function Screen({ title, actions, children }: Props) {
   return (
     <div className="flex flex-col gap-5 p-6">
-      <h1 className="text-lg font-semibold">{title}</h1>
+      <header className="flex min-h-8 items-center justify-between gap-4">
+        <h1 className="text-lg font-semibold">{title}</h1>
+        {actions}
+      </header>
       {children}
     </div>
   );

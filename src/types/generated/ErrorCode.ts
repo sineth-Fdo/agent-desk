@@ -3,4 +3,4 @@
 /**
  * Stable codes the UI can switch on. Messages are for people and may change.
  */
-export type ErrorCode = "DATABASE_TOO_NEW" | "DATABASE_UNAVAILABLE" | "INTERNAL";
+export type ErrorCode = "DATABASE_TOO_NEW" | "DATABASE_UNAVAILABLE" | "INTERNAL" | "INVALID_INPUT" | "NOT_FOUND" | "PATH_NOT_A_DIRECTORY" | "PATH_NOT_ACCESSIBLE" | "PATH_NOT_FOUND" | "PROJECT_EXISTS";

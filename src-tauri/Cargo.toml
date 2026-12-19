@@ -18,12 +18,14 @@ rusqlite_migration = "2.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2.13", features = [] }
+tauri-plugin-dialog = "2.9"
 tauri-plugin-single-instance = "2.5"
 thiserror = "2"
 tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 ts-rs = "12"
+uuid = { version = "1", features = ["v7"] }
 
 [dev-dependencies]
 tauri = { version = "2.13", features = ["test"] }

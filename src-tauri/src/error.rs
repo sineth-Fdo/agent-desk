@@ -3,7 +3,9 @@
 use serde::Serialize;
 use ts_rs::TS;
 
+use crate::application::projects::ProjectError;
 use crate::infrastructure::database::DatabaseError;
+use crate::infrastructure::project_files::PathError;
 
 /// Stable codes the UI can switch on. Messages are for people and may change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
@@ -13,6 +15,12 @@ pub enum ErrorCode {
     DatabaseTooNew,
     DatabaseUnavailable,
     Internal,
+    InvalidInput,
+    NotFound,
+    PathNotADirectory,
+    PathNotAccessible,
+    PathNotFound,
+    ProjectExists,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS, thiserror::Error)]
@@ -49,6 +57,62 @@ impl From<DatabaseError> for AppError {
             code,
             message: message.to_owned(),
             details: Some(error.to_string()),
+        }
+    }
+}
+
+impl From<ProjectError> for AppError {
+    fn from(error: ProjectError) -> Self {
+        let details = Some(error.to_string());
+        let (code, message) = match error {
+            ProjectError::Database(error) => return error.into(),
+            ProjectError::Name(problem) => {
+                return Self {
+                    code: ErrorCode::InvalidInput,
+                    message: problem.to_string(),
+                    details: None,
+                };
+            }
+            ProjectError::AlreadyRegistered { name, .. } => (
+                ErrorCode::ProjectExists,
+                format!("This directory is already registered as \u{201c}{name}\u{201d}."),
+            ),
+            ProjectError::NotFound => (
+                ErrorCode::NotFound,
+                "This project is no longer registered.".to_owned(),
+            ),
+            ProjectError::TaskFailed => (
+                ErrorCode::Internal,
+                "The project directory could not be read.".to_owned(),
+            ),
+            ProjectError::Path { source, .. } => match source {
+                PathError::NotFound => (
+                    ErrorCode::PathNotFound,
+                    "This directory does not exist.".to_owned(),
+                ),
+                PathError::NotADirectory => (
+                    ErrorCode::PathNotADirectory,
+                    "This is a file. Choose a directory.".to_owned(),
+                ),
+                PathError::Inaccessible(_) => (
+                    ErrorCode::PathNotAccessible,
+                    "AgentDesk is not allowed to read this directory.".to_owned(),
+                ),
+                PathError::InsideGitDirectory => (
+                    ErrorCode::InvalidInput,
+                    "This is Git's internal directory. Choose the repository that contains it."
+                        .to_owned(),
+                ),
+                PathError::NotAbsolute | PathError::NotUnicode => (
+                    ErrorCode::InvalidInput,
+                    "AgentDesk cannot use this path.".to_owned(),
+                ),
+            },
+        };
+        Self {
+            code,
+            message,
+            details,
         }
     }
 }

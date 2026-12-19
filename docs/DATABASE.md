@@ -31,6 +31,7 @@ Design decisions:
 
 - **A service belongs to a project, not a workspace.** If two workspaces share a project, they share its service, so it cannot be started twice on the same port. Profiles choose which services a workspace starts.
 - **Removing a project archives it.** It disappears from the UI, and its history remains readable. Adding the same path again restores it. Files on disk are never touched.
+- **Git state and technologies are not stored.** They are read from the directory each time projects are listed, so they cannot be out of date.
 - **Dependency cycles** are rejected in Rust when saving. SQLite only prevents a row from depending on itself.
 
 ## Schema
@@ -50,9 +51,6 @@ CREATE TABLE projects (
   id          TEXT PRIMARY KEY,
   name        TEXT NOT NULL CHECK (length(trim(name)) > 0),
   path        TEXT NOT NULL UNIQUE,              -- canonical absolute path
-  is_git_repo INTEGER NOT NULL DEFAULT 0 CHECK (is_git_repo IN (0, 1)),
-  tech_tags   TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(tech_tags)),
-  trusted_at  INTEGER,                           -- NULL: project settings not trusted
   archived_at INTEGER,
   created_at  INTEGER NOT NULL,
   updated_at  INTEGER NOT NULL
@@ -127,6 +125,8 @@ CREATE INDEX idx_profile_services_service ON profile_services(service_id);
 
 -- Phase 4: process_runs is created without agent_run_id, which Phase 5 adds.
 -- Phase 5 ------------------------------------------------------------------
+ALTER TABLE projects ADD COLUMN trusted_at INTEGER;  -- NULL: project settings not trusted
+
 CREATE TABLE agents (
   id              TEXT PRIMARY KEY,
   name            TEXT NOT NULL UNIQUE CHECK (length(trim(name)) > 0),

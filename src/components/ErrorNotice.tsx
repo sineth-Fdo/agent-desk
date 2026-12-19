@@ -1,5 +1,6 @@
 import { IpcError } from '../services/ipc';
 import type { AppError } from '../types/generated/AppError';
+import { Button } from './Button';
 
 interface Props {
   title: string;
@@ -21,13 +22,9 @@ export function ErrorNotice({ title, error, onRetry }: Props) {
         <p className="text-muted mt-2 font-mono text-[13px] break-all select-text">{details}</p>
       )}
       {onRetry && canRetry && (
-        <button
-          type="button"
-          onClick={onRetry}
-          className="border-line hover:bg-raised mt-3 rounded-md border px-3 py-1.5"
-        >
-          Try again
-        </button>
+        <div className="mt-3">
+          <Button onClick={onRetry}>Try again</Button>
+        </div>
       )}
     </div>
   );

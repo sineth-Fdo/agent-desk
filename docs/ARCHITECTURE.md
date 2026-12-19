@@ -55,14 +55,15 @@ Rules:
 - Every command returns `Result<T, AppError>`, where `AppError` is `{ code, message, details? }`. `code` is a closed enum the UI can switch on, such as `PATH_NOT_FOUND`, `PORT_IN_USE`, `INVALID_TRANSITION` or `CLI_NOT_FOUND`.
 - The frontend sends IDs, not paths or command lines. Paths and commands enter through a few validated commands (`project_add`, `service_save`).
 - A state event carries the full new state and a version number. A view that mounts late calls the matching `*_list` command, then applies events with a higher version.
-- `data://changed { entity, id }` tells TanStack Query what to refetch.
+- `data://changed { entity, id }` tells TanStack Query what to refetch. It is needed once Rust changes data by itself (Phase 4). Until then, the screen that makes a change refetches.
+- What AgentDesk can read from a project directory (whether it exists, its Git root, its technologies) is never stored. `project_list` reads it each time, and the UI asks again when the window gets focus.
 
 ### Command surface by phase
 
 | Phase | Commands |
 | - | - |
 | 1 | `app_info`, `settings_get`, `settings_set` |
-| 2 | `project_add`, `project_list`, `project_update`, `project_remove`, `project_inspect` |
+| 2 | `project_pick_directory`, `project_add`, `project_list`, `project_rename`, `project_remove` |
 | 3 | `workspace_create`, `workspace_update`, `workspace_delete`, `workspace_list`, `workspace_get`, `workspace_set_projects` |
 | 4 | `service_save`, `service_delete`, `service_start`, `service_stop`, `service_restart`, `workspace_start`, `workspace_stop`, `process_list`, `logs_subscribe`, `logs_search` |
 | 5 | `claude_status`, `claude_open_login`, `agent_save`, `session_create`, `agent_send_prompt`, `session_stop`, `session_list`, `agent_stream`, `approval_list`, `approval_decide` |

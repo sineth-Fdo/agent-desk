@@ -3,6 +3,7 @@ import { Route, Routes } from 'react-router';
 import { AppLayout } from './components/AppLayout';
 import { PlannedScreen } from './components/PlannedScreen';
 import { DashboardScreen } from './features/dashboard/DashboardScreen';
+import { ProjectsScreen } from './features/projects/ProjectsScreen';
 import { SettingsScreen } from './features/settings/SettingsScreen';
 import { useSettings } from './features/settings/useSettings';
 import { useTheme } from './features/settings/useTheme';
@@ -13,12 +14,6 @@ const planned = [
     title: 'Workspaces',
     purpose: 'Group the projects and services you use together.',
     phase: 3,
-  },
-  {
-    path: 'projects',
-    title: 'Projects',
-    purpose: 'Register repositories that are already on this computer.',
-    phase: 2,
   },
   {
     path: 'agents',
@@ -57,6 +52,7 @@ export function App() {
         {planned.map(({ path, ...screen }) => (
           <Route key={path} path={path} element={<PlannedScreen {...screen} />} />
         ))}
+        <Route path="projects" element={<ProjectsScreen />} />
         <Route path="settings" element={<SettingsScreen />} />
       </Route>
     </Routes>

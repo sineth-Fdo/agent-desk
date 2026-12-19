@@ -4,6 +4,7 @@
 //! `capabilities/main.json`. The test in `tests/ipc.rs` covers all three.
 
 pub mod app;
+pub mod projects;
 pub mod settings;
 
 use tauri::{Builder, Runtime};
@@ -11,6 +12,11 @@ use tauri::{Builder, Runtime};
 pub fn register<R: Runtime>(builder: Builder<R>) -> Builder<R> {
     builder.invoke_handler(tauri::generate_handler![
         app::app_info,
+        projects::project_pick_directory,
+        projects::project_add,
+        projects::project_list,
+        projects::project_rename,
+        projects::project_remove,
         settings::settings_get,
         settings::settings_set,
     ])

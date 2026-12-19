@@ -4,7 +4,7 @@ AgentDesk is a local desktop application for running a multi-project development
 
 It is built with Tauri 2, Rust, React and SQLite. There is no hosted backend and no AgentDesk account. AI agents run through the Claude Code CLI installed on your machine, which needs a network connection and your own Anthropic sign-in.
 
-**Status:** Phase 1 (foundation) is complete. The application opens, stores its settings and shows its navigation. Projects, services and agents are not implemented yet.
+**Status:** Phase 2 (projects) is complete. You can register existing repositories, rename them and remove them again. Workspaces, services and agents are not implemented yet.
 
 ## Documentation
 
