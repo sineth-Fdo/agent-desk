@@ -3,9 +3,12 @@
 use serde::Serialize;
 use ts_rs::TS;
 
+use crate::agents::sessions::StartError;
+use crate::application::agents::AgentError;
 use crate::application::profiles::ProfileError;
 use crate::application::projects::ProjectError;
 use crate::application::services::ServiceError;
+use crate::application::sessions::SessionError;
 use crate::application::workspaces::WorkspaceError;
 use crate::domain::text::InvalidText;
 use crate::infrastructure::database::DatabaseError;
@@ -90,6 +93,10 @@ impl From<ProjectError> for AppError {
             ProjectError::ServicesActive => (
                 ErrorCode::InvalidTransition,
                 "Services of this project are still running. Stop them first.".to_owned(),
+            ),
+            ProjectError::SessionsActive => (
+                ErrorCode::InvalidTransition,
+                "An agent is still working in this project. Stop it first.".to_owned(),
             ),
             ProjectError::NotFound => (
                 ErrorCode::NotFound,
@@ -204,6 +211,65 @@ impl From<ServiceError> for AppError {
             ServiceError::NothingToStart => {
                 (ErrorCode::InvalidInput, "There are no services to start.")
             }
+        };
+        Self::new(code, message)
+    }
+}
+
+impl From<AgentError> for AppError {
+    fn from(error: AgentError) -> Self {
+        let (code, message) = match error {
+            AgentError::Database(error) => return error.into(),
+            AgentError::Invalid(problem) => {
+                return Self::new(ErrorCode::InvalidInput, problem.to_string());
+            }
+            AgentError::NameTaken => (
+                ErrorCode::NameTaken,
+                "Another agent already has this name. Choose a different one.",
+            ),
+            AgentError::NotFound => (ErrorCode::NotFound, "This agent no longer exists."),
+            AgentError::Active => (
+                ErrorCode::InvalidTransition,
+                "This agent is still working in a session. Stop it first.",
+            ),
+        };
+        Self::new(code, message)
+    }
+}
+
+impl From<SessionError> for AppError {
+    fn from(error: SessionError) -> Self {
+        let (code, message) = match error {
+            SessionError::Database(error) | SessionError::Start(StartError::Database(error)) => {
+                return error.into();
+            }
+            SessionError::Prompt(problem) => {
+                return Self::new(ErrorCode::InvalidInput, problem.to_string());
+            }
+            SessionError::Start(problem) => {
+                return Self::new(ErrorCode::InvalidTransition, problem.to_string());
+            }
+            SessionError::NotFound => (ErrorCode::NotFound, "This session no longer exists."),
+            SessionError::UnknownAgentOrProject => (
+                ErrorCode::NotFound,
+                "The chosen agent or project no longer exists.",
+            ),
+            SessionError::AgentDeleted => (
+                ErrorCode::NotFound,
+                "The agent of this session was deleted, so the session cannot be continued.",
+            ),
+            SessionError::ProjectRemoved => (
+                ErrorCode::NotFound,
+                "The project of this session is no longer registered.",
+            ),
+            SessionError::Active => (
+                ErrorCode::InvalidTransition,
+                "The agent is still working in this session. Stop it first.",
+            ),
+            SessionError::AlreadyDecided => (
+                ErrorCode::InvalidTransition,
+                "The agent no longer waits for this decision.",
+            ),
         };
         Self::new(code, message)
     }

@@ -1,4 +1,6 @@
 //! One row per started process, so that a later session can find what an earlier one left behind.
+//! This module has those of services. Those of agents are written together with the agent's run, in
+//! `sessions`.
 
 use rusqlite::{Connection, params};
 
@@ -46,8 +48,10 @@ pub fn finish(connection: &Connection, id: &str, ending: &Ending) -> Result<(), 
 }
 
 pub fn list_open(connection: &Connection) -> Result<Vec<OpenRun>, DatabaseError> {
-    let mut statement = connection
-        .prepare("SELECT id, service_id, boot_id FROM process_runs WHERE ended_at IS NULL")?;
+    let mut statement = connection.prepare(
+        "SELECT id, service_id, boot_id FROM process_runs
+         WHERE ended_at IS NULL AND service_id IS NOT NULL",
+    )?;
     let runs = statement.query_map([], |row| {
         Ok(OpenRun {
             id: row.get(0)?,

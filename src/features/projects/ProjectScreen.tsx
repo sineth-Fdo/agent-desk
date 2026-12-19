@@ -4,6 +4,8 @@ import { ButtonLink } from '../../components/Button';
 import { combineQueries, LoadState } from '../../components/LoadState';
 import { NotFoundScreen } from '../../components/NotFoundScreen';
 import { Screen } from '../../components/Screen';
+import { ProjectSessions } from '../agents/ProjectSessions';
+import { TrustSection } from '../agents/TrustSection';
 import { ServiceList } from '../services/ServiceList';
 import { useServices } from '../services/useServices';
 import { ProjectInfo } from './ProjectInfo';
@@ -31,10 +33,7 @@ export function ProjectScreen() {
         )
       }
     >
-      <LoadState
-        title="The project could not be loaded"
-        {...combineQueries(projects, services)}
-      />
+      <LoadState title="The project could not be loaded" {...combineQueries(projects, services)} />
       {project && <ProjectInfo project={project} />}
       {project && own && (
         <section aria-labelledby="project-services">
@@ -50,6 +49,12 @@ export function ProjectScreen() {
             <ServiceList services={own} />
           )}
         </section>
+      )}
+      {project && (
+        <>
+          <ProjectSessions projects={[project]} />
+          <TrustSection projectId={project.id} />
+        </>
       )}
     </Screen>
   );

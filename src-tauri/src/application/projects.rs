@@ -1,11 +1,17 @@
 use std::path::{Path, PathBuf};
 
+use serde::Serialize;
+use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::agents::claude_project::ProjectConfiguration;
+use crate::agents::sessions::Sessions;
 use crate::domain::project::Project;
 use crate::domain::text::{InvalidText, validate_name};
 use crate::infrastructure::database::projects::{self as store, AddOutcome, ProjectRow};
-use crate::infrastructure::database::{Database, DatabaseError, services};
+use crate::infrastructure::database::{
+    Database, DatabaseError, services, sessions as session_store,
+};
 use crate::infrastructure::project_files::{self, PathError};
 use crate::process::supervisor::Supervisor;
 
@@ -19,6 +25,8 @@ pub enum ProjectError {
     AlreadyRegistered { name: String, path: String },
     #[error("services of the project are active")]
     ServicesActive,
+    #[error("sessions of the project are active")]
+    SessionsActive,
     #[error("no active project has this ID")]
     NotFound,
     #[error("reading the project directory did not finish")]
@@ -89,10 +97,11 @@ pub async fn rename(database: &Database, id: String, name: &str) -> Result<(), P
 }
 
 /// Hides the project from AgentDesk. Its directory is not touched. Refused while one of its services
-/// is active, because nobody could see or stop it any more.
+/// or agents is active, because nobody could see or stop it any more.
 pub async fn remove(
     database: &Database,
     supervisor: &Supervisor,
+    sessions: &Sessions,
     id: String,
 ) -> Result<(), ProjectError> {
     supervisor.statuses().await;
@@ -103,8 +112,55 @@ pub async fn remove(
     if services.iter().any(|service| supervisor.is_active(service)) {
         return Err(ProjectError::ServicesActive);
     }
+    let project_id = id.clone();
+    let own = database
+        .call(move |connection| session_store::ids_of_project(connection, &project_id))
+        .await?;
+    if sessions.any_active(&own).await {
+        return Err(ProjectError::SessionsActive);
+    }
     let found = database
         .call(move |connection| store::archive(connection, &id))
+        .await?;
+    found.then_some(()).ok_or(ProjectError::NotFound)
+}
+
+/// Whether agents may use what the project itself says about them, for the user's decision.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProjectTrust {
+    pub trusted: bool,
+    /// What agents would use, or use already.
+    pub configuration: ProjectConfiguration,
+}
+
+pub async fn trust(
+    database: &Database,
+    sessions: &Sessions,
+    id: String,
+) -> Result<ProjectTrust, ProjectError> {
+    let (path, trusted) = database
+        .call(move |connection| store::trust(connection, &id))
+        .await?
+        .ok_or(ProjectError::NotFound)?;
+    let sessions = sessions.clone();
+    let configuration = blocking(move || {
+        let path = Path::new(&path);
+        let git_root = project_files::inspect(path).git_root;
+        sessions.inspect_project(path, git_root.as_deref().map(Path::new))
+    })
+    .await?;
+    Ok(ProjectTrust {
+        trusted,
+        configuration,
+    })
+}
+
+/// Counts from the next run of each session.
+pub async fn set_trust(database: &Database, id: String, trusted: bool) -> Result<(), ProjectError> {
+    let found = database
+        .call(move |connection| store::set_trusted(connection, &id, trusted))
         .await?;
     found.then_some(()).ok_or(ProjectError::NotFound)
 }

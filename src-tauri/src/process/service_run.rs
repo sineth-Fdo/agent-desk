@@ -1,14 +1,12 @@
 //! One run of a service, from waiting for its dependencies until its last process is gone.
 
 use std::ffi::{OsStr, OsString};
-use std::path::PathBuf;
 use std::process::{ExitStatus, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
 use std::os::unix::process::ExitStatusExt;
 use tokio::io::{AsyncRead, AsyncReadExt};
-use tokio::process::Child;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep, timeout};
@@ -17,8 +15,9 @@ use uuid::Uuid;
 use super::containment::Group;
 use super::environment::{Environment, find_program};
 use super::logs::{LineSplitter, ServiceLog};
+use super::managed::{Ask, MainProcess, Program, blocking, boot_id, is_empty, launch, stop_group};
 use super::ports;
-use super::supervisor::{Handle, LEFT_OVER_STOP_TIMEOUT, ServiceSpec, boot_id};
+use super::supervisor::{Handle, LEFT_OVER_STOP_TIMEOUT, ServiceSpec};
 use crate::domain::process::{Failure, FailureReason, ServiceState, ServiceStatus};
 use crate::domain::service::EnvSource;
 use crate::infrastructure::database::process_runs::{self, Ending, OpenRun};
@@ -27,10 +26,8 @@ use crate::infrastructure::project_files;
 const CHECK_INTERVAL: Duration = Duration::from_millis(250);
 /// Ports rarely change once a service is ready.
 const PORT_INTERVAL: Duration = Duration::from_secs(2);
-const STOP_INTERVAL: Duration = Duration::from_millis(50);
 /// Without an expected port, a service counts as ready when it has lived this long.
 const SETTLE_TIME: Duration = Duration::from_secs(2);
-const SCOPE_TIMEOUT: Duration = Duration::from_secs(5);
 /// For the rest of the output to arrive once all processes are gone.
 const OUTPUT_TIMEOUT: Duration = Duration::from_secs(1);
 
@@ -53,7 +50,7 @@ pub(super) async fn run(spec: ServiceSpec, dependencies: Vec<Dependency>, mut ha
     };
     let run_id = Uuid::now_v7().to_string();
     let started = match prepared {
-        Ok(program) => start(&spec, &run_id, program, &handle).await,
+        Ok(program) => start(&spec.id, &run_id, program, &handle).await,
         Err(failure) => Err(failure),
     };
     match started {
@@ -73,12 +70,6 @@ impl Handle {
             status.ports.clear();
         });
     }
-}
-
-struct Program {
-    path: PathBuf,
-    directory: PathBuf,
-    environment: Vec<(OsString, OsString)>,
 }
 
 fn spawn_error(message: impl Into<String>) -> Failure {
@@ -107,7 +98,7 @@ async fn prepare(
             ));
         }
     }
-    let environment = shared.environment().await.clone();
+    let environment = shared.host.environment().await.clone();
     let spec = spec.clone();
     blocking(move || {
         let program = resolve(&spec, environment)?;
@@ -171,6 +162,7 @@ fn resolve(spec: &ServiceSpec, environment: Environment) -> Result<Program, Fail
     })?;
     Ok(Program {
         path,
+        arguments: spec.arguments.clone(),
         directory,
         environment: variables.into_iter().collect(),
     })
@@ -186,7 +178,7 @@ struct Run {
 
 /// Not interruptible, so that a process can never be started without being supervised.
 async fn start(
-    spec: &ServiceSpec,
+    service_id: &str,
     run_id: &str,
     program: Program,
     handle: &Handle,
@@ -195,7 +187,7 @@ async fn start(
     // the process.
     let record = OpenRun {
         id: run_id.to_owned(),
-        service_id: spec.id.clone(),
+        service_id: service_id.to_owned(),
         boot_id: boot_id(),
     };
     let database = &handle.shared.database;
@@ -205,42 +197,26 @@ async fn start(
         .map_err(|_| spawn_error("The start could not be recorded in the database."))?;
 
     handle.log.begin_run(run_id);
-    let containment = handle.shared.containment().await;
-    let variables = program.environment.iter();
-    let mut child = containment
-        .command(
-            run_id,
-            &program.path,
-            &spec.arguments,
-            variables.map(|(name, value)| (name.as_os_str(), value.as_os_str())),
-        )
-        .current_dir(&program.directory)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| spawn_error(format!("The program could not be started: {error}.")))?;
-
+    let containment = handle.shared.host.containment().await;
+    let (mut main, group) = launch(containment, run_id, &program, Stdio::null())
+        .await
+        .map_err(spawn_error)?;
     let readers = [
-        child.stdout.take().map(|output| read(output, &handle.log)),
-        child.stderr.take().map(|output| read(output, &handle.log)),
+        main.child
+            .stdout
+            .take()
+            .map(|output| read(output, &handle.log)),
+        main.child
+            .stderr
+            .take()
+            .map(|output| read(output, &handle.log)),
     ];
-    let mut run = Run {
+    Ok(Run {
         id: run_id.to_owned(),
-        main: MainProcess::new(child),
-        group: containment.group(run_id),
+        main,
+        group,
         readers: readers.into_iter().flatten().collect(),
-    };
-    // Until it is in its scope, the process cannot be stopped together with its children.
-    let deadline = Instant::now() + SCOPE_TIMEOUT;
-    while !run.group.is_entered() && !run.main.has_ended() {
-        if Instant::now() > deadline {
-            run.main.kill().await;
-            return Err(spawn_error("systemd did not put it into a scope in time."));
-        }
-        run.main.wait_at_most(Duration::from_millis(5)).await;
-    }
-    Ok(run)
+    })
 }
 
 fn read(
@@ -258,51 +234,6 @@ fn read(
     })
 }
 
-/// The process that AgentDesk started itself. It can end before others of the same service.
-struct MainProcess {
-    child: Child,
-    status: Option<ExitStatus>,
-}
-
-impl MainProcess {
-    fn new(child: Child) -> Self {
-        Self {
-            child,
-            status: None,
-        }
-    }
-
-    fn has_ended(&self) -> bool {
-        self.status.is_some()
-    }
-
-    /// Its ID, as long as that cannot belong to another process.
-    fn id(&self) -> Option<u32> {
-        self.child.id()
-    }
-
-    /// Never returns if the process ended already.
-    async fn wait(&mut self) -> ExitStatus {
-        if self.has_ended() {
-            std::future::pending::<()>().await;
-        }
-        let status = self.child.wait().await.unwrap_or_else(|error| {
-            tracing::error!(%error, "could not read an exit status");
-            ExitStatus::default()
-        });
-        self.status = Some(status);
-        status
-    }
-
-    async fn wait_at_most(&mut self, limit: Duration) {
-        let _ = timeout(limit, self.wait()).await;
-    }
-
-    async fn kill(&mut self) {
-        let _ = self.child.kill().await;
-    }
-}
-
 impl Run {
     async fn supervise(mut self, spec: &ServiceSpec, mut handle: Handle) {
         let failure = self.until_end(spec, &mut handle).await;
@@ -313,8 +244,8 @@ impl Run {
             forced = stop_group(
                 &self.group,
                 Some(&mut self.main),
-                spec.stop_timeout,
-                &handle,
+                &[(Ask::Terminate, spec.stop_timeout)],
+                || handle.is_forced(),
             )
             .await;
         } else if failure.is_none() {
@@ -432,38 +363,6 @@ async fn timeout_failure(spec: &ServiceSpec, ports: &[u16]) -> Failure {
     Failure::new(FailureReason::StartupTimeout, message)
 }
 
-/// Ends all processes and returns when none is left. Returns whether they had to be killed.
-async fn stop_group(
-    group: &Group,
-    mut main: Option<&mut MainProcess>,
-    limit: Duration,
-    handle: &Handle,
-) -> bool {
-    let deadline = Instant::now() + limit;
-    let mut forced = false;
-    let mut asked = false;
-    loop {
-        let leader = main.as_ref().and_then(|main| main.id());
-        let target = group.clone();
-        if !forced && (handle.is_forced() || Instant::now() >= deadline) {
-            forced = true;
-        }
-        if forced {
-            blocking(move || target.kill(leader)).await;
-        } else if !asked {
-            asked = true;
-            blocking(move || target.terminate(leader)).await;
-        }
-        match &mut main {
-            Some(main) if !main.has_ended() => main.wait_at_most(STOP_INTERVAL).await,
-            _ => sleep(STOP_INTERVAL).await,
-        }
-        if main.as_ref().is_none_or(|main| main.has_ended()) && is_empty(group).await {
-            return forced;
-        }
-    }
-}
-
 /// Owns a process that was found running at startup.
 pub(super) async fn watch_left_over(run_id: String, group: Group, mut handle: Handle) {
     let mut forced = false;
@@ -478,7 +377,8 @@ pub(super) async fn watch_left_over(run_id: String, group: Group, mut handle: Ha
     };
     if stop {
         handle.update(|status| status.state = ServiceState::Stopping);
-        forced = stop_group(&group, None, LEFT_OVER_STOP_TIMEOUT, &handle).await;
+        let steps = [(Ask::Terminate, LEFT_OVER_STOP_TIMEOUT)];
+        forced = stop_group(&group, None, &steps, || handle.is_forced()).await;
     }
     record_end(&handle, run_id, None, None, forced).await;
     handle.update(|status| {
@@ -506,14 +406,4 @@ async fn record_end(
         .database
         .call(move |connection| process_runs::finish(connection, &run_id, &ending))
         .await;
-}
-
-async fn is_empty(group: &Group) -> bool {
-    let group = group.clone();
-    blocking(move || group.is_empty()).await.unwrap_or(false)
-}
-
-/// Returns `None` if the work panicked.
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
-    tokio::task::spawn_blocking(work).await.ok()
 }

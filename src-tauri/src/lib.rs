@@ -1,5 +1,6 @@
 //! AgentDesk's Rust core. See docs/ARCHITECTURE.md.
 
+pub mod agents;
 pub mod application;
 pub mod commands;
 pub mod domain;
@@ -8,6 +9,8 @@ pub mod infrastructure;
 pub mod process;
 pub mod state;
 
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -17,22 +20,37 @@ use tokio::signal::unix::{SignalKind, signal};
 use tracing_appender::non_blocking::WorkerGuard;
 
 use infrastructure::logging;
-use state::AppState;
+use state::{AppState, Paths};
 
 const MAIN_WINDOW: &str = "main";
 /// Carries a `ServiceStatus`.
 const STATUS_EVENT: &str = "service://status";
-/// Sent when AgentDesk waits for services before it closes.
+/// Carries a `SessionStatus`.
+const SESSION_EVENT: &str = "session://status";
+/// Sent when AgentDesk waits for services or agents before it closes.
 const CLOSING_EVENT: &str = "app://closing";
 
-/// Set once AgentDesk has begun to stop its services in order to close.
+/// Set once AgentDesk has begun to stop its processes in order to close.
 #[derive(Default)]
 struct Closing(AtomicBool);
 
 /// Dropped on shutdown, which writes the last log lines to the file.
 struct LogGuard(Mutex<Option<WorkerGuard>>);
 
-pub fn run() {
+/// Starts the application, or does a small job for it if an agent runs the program.
+pub fn run() -> ExitCode {
+    let mut arguments = std::env::args_os().skip(1);
+    if arguments
+        .next()
+        .is_some_and(|first| first == agents::bridge::ARGUMENT)
+    {
+        return agents::bridge::run(arguments);
+    }
+    run_application();
+    ExitCode::SUCCESS
+}
+
+fn run_application() {
     // The single-instance plugin has to be registered first.
     let builder = tauri::Builder::default().plugin(tauri_plugin_single_instance::init(
         |app, _arguments, _directory| focus_main_window(app),
@@ -47,9 +65,9 @@ pub fn run() {
                 event: WindowEvent::CloseRequested { api, .. },
                 ..
             } => {
-                // Also without active services, because a start can be on its way.
+                // Also if nothing is active, because a start can be on its way.
                 api.prevent_close();
-                stop_services_and_exit(app);
+                stop_and_exit(app);
             }
             RunEvent::Exit => shut_down(app),
             _ => {}
@@ -63,18 +81,27 @@ fn setup(app: &mut App) -> tauri::Result<()> {
     ))));
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "starting");
     let handle = app.handle().clone();
-    let listener = Arc::new(move |status: &_| {
+    let services = Arc::new(move |status: &_| {
         if let Err(error) = handle.emit(STATUS_EVENT, status) {
             tracing::warn!(%error, "could not report a service status");
         }
     });
+    let handle = app.handle().clone();
+    let agents = Arc::new(move |status: &_| {
+        if let Err(error) = handle.emit(SESSION_EVENT, status) {
+            tracing::warn!(%error, "could not report a session status");
+        }
+    });
+    let paths = Paths {
+        runtime_dir: runtime_dir(&data_dir),
+        program: std::env::current_exe()?,
+        data_dir,
+    };
     app.manage(Closing::default());
-    app.manage(AppState::initialize(data_dir, listener));
+    app.manage(AppState::initialize(paths, services, agents));
     tauri::async_runtime::spawn(exit_on_signal(app.handle().clone()));
-    if let Ok(supervisor) = app.state::<AppState>().supervisor() {
-        let supervisor = supervisor.clone();
-        tauri::async_runtime::spawn(async move { supervisor.prepare().await });
-    }
+    let handle = app.handle().clone();
+    tauri::async_runtime::spawn(async move { handle.state::<AppState>().prepare().await });
 
     // The window is created last, so the frontend cannot call a command before its state exists.
     let config = app
@@ -90,14 +117,23 @@ fn setup(app: &mut App) -> tauri::Result<()> {
         .on_navigation(move |url| is_local_url(url, dev_url.as_ref()))
         .on_page_load(|window, page| {
             // Reloading the page ends its viewers without telling Rust.
-            if page.event() == PageLoadEvent::Started
-                && let Ok(supervisor) = window.state::<AppState>().supervisor()
-            {
-                supervisor.unfollow_all_logs();
+            if page.event() == PageLoadEvent::Started {
+                window.state::<AppState>().end_viewers();
             }
         })
         .build()?;
     Ok(())
+}
+
+/// For files that are only of use while AgentDesk runs. The system deletes them at logout.
+fn runtime_dir(data_dir: &Path) -> PathBuf {
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|directory| directory.is_absolute())
+        .map_or_else(
+            || data_dir.join("run"),
+            |directory| directory.join("agentdesk"),
+        )
 }
 
 /// The window may only show AgentDesk's own pages, even if a link in displayed text is clicked.
@@ -116,31 +152,23 @@ fn focus_main_window(app: &AppHandle) {
     }
 }
 
-fn has_active_services(app: &AppHandle) -> bool {
-    let state = app.state::<AppState>();
-    state.supervisor().is_ok_and(|s| s.has_active())
-}
-
 /// The window stays open and shows what is still running. Does nothing if it was called before.
-fn stop_services_and_exit(app: &AppHandle) {
+fn stop_and_exit(app: &AppHandle) {
     if app.state::<Closing>().0.swap(true, Ordering::Relaxed) {
         return;
     }
-    if has_active_services(app) {
+    if app.state::<AppState>().has_active() {
         let _ = app.emit(CLOSING_EVENT, ());
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let supervisor = app.state::<AppState>().supervisor().cloned();
-        if let Ok(supervisor) = supervisor {
-            supervisor.shut_down().await;
-        }
+        app.state::<AppState>().shut_down().await;
         app.exit(0);
     });
 }
 
 /// Logging out, `kill` and Ctrl+C in a terminal end AgentDesk like closing its window does. A second
-/// signal does not wait for the services.
+/// signal does not wait for anything.
 async fn exit_on_signal(app: AppHandle) {
     let signals = [
         SignalKind::terminate(),
@@ -157,10 +185,10 @@ async fn exit_on_signal(app: AppHandle) {
             };
             while signal.recv().await.is_some() {
                 let closing = app.state::<Closing>().0.load(Ordering::Relaxed);
-                if closing && let Ok(supervisor) = app.state::<AppState>().supervisor() {
-                    supervisor.force_shut_down();
+                if closing {
+                    app.state::<AppState>().force_shut_down();
                 }
-                stop_services_and_exit(&app);
+                stop_and_exit(&app);
             }
         });
     }

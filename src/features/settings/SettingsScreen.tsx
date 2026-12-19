@@ -25,8 +25,10 @@ export function SettingsScreen() {
         />
       )}
       {settings.data && (
-        <fieldset>
-          <legend className="mb-2 font-medium">Theme</legend>
+        <div role="radiogroup" aria-labelledby="theme">
+          <h2 id="theme" className="mb-2 font-medium">
+            Theme
+          </h2>
           <div className="flex gap-2">
             {themes.map(({ value, label }) => (
               <label
@@ -44,7 +46,7 @@ export function SettingsScreen() {
               </label>
             ))}
           </div>
-        </fieldset>
+        </div>
       )}
       {save.isError && <ErrorNotice title="The theme was not saved" error={save.error} />}
       <RunnerSection />

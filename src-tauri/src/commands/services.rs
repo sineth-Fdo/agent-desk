@@ -5,8 +5,9 @@ use crate::application;
 use crate::domain::process::ServiceStatus;
 use crate::domain::service::{Service, ServiceDetails};
 use crate::error::AppError;
+use crate::process::host::RunnerStatus;
 use crate::process::logs::{LogBatch, LogMatches};
-use crate::process::supervisor::{RunnerStatus, StopRequest};
+use crate::process::supervisor::StopRequest;
 use crate::state::AppState;
 
 #[tauri::command]
@@ -127,12 +128,12 @@ pub async fn log_search(
 
 #[tauri::command]
 pub async fn runner_status(state: State<'_, AppState>) -> Result<RunnerStatus, AppError> {
-    Ok(state.supervisor()?.runner_status().await)
+    Ok(state.host()?.status().await)
 }
 
-/// While AgentDesk is closing, kills the services that it is still waiting for.
+/// While AgentDesk is closing, kills the processes that it is still waiting for.
 #[tauri::command]
 pub async fn app_force_close(state: State<'_, AppState>) -> Result<(), AppError> {
-    state.supervisor()?.force_shut_down();
+    state.force_shut_down();
     Ok(())
 }

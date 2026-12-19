@@ -285,7 +285,8 @@ fn what_is_running_cannot_be_deleted() {
         let project = session.project_id.clone();
         let deletion = services::delete(database, supervisor, id.clone()).await;
         assert!(matches!(deletion, Err(services::ServiceError::Active)));
-        let removal = projects::remove(database, supervisor, project.clone()).await;
+        let removal =
+            projects::remove(database, supervisor, &session.sessions(), project.clone()).await;
         assert!(matches!(
             removal,
             Err(projects::ProjectError::ServicesActive)
@@ -293,7 +294,7 @@ fn what_is_running_cannot_be_deleted() {
 
         session.stop(&id).await;
         services::delete(database, supervisor, id).await.unwrap();
-        projects::remove(database, supervisor, project)
+        projects::remove(database, supervisor, &session.sessions(), project)
             .await
             .unwrap();
         let logs = session.database_directory().join("logs");

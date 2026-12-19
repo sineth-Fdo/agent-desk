@@ -24,7 +24,8 @@ Run these in `src-tauri/`:
 | Command | Purpose |
 | - | - |
 | `cargo test` | Rust tests. Also regenerates `src/types/generated/`. Needs `python3`. |
-| `cargo test --test services` | Only the tests that start real processes |
+| `cargo test --test services` | Only the tests of services, which start real processes |
+| `cargo test --test agents` | Only the tests of agents, which start a stand-in for `claude` |
 | `cargo clippy --all-targets -- -D warnings` | Lints |
 | `cargo fmt --check` | Formatting |
 
@@ -49,6 +50,19 @@ The output of services is not part of these files. It is in `logs/services/<serv
 The tests in `src-tauri/tests/services/` start `tests/fixtures/service.py` in systemd scopes, like the application does. They use temporary directories and free ports. Where no systemd user session exists, for example in a container, they use the reduced containment instead.
 
 To see the scopes of a running AgentDesk, use `systemctl --user list-units 'agentdesk-*'`.
+
+## Agent tests
+
+No test uses your Claude account. The tests in `src-tauri/tests/agents/` put `tests/fixtures/claude.py` into the `PATH` as `claude`. It accepts the options that AgentDesk passes, and the first word of the prompt decides what it does, for example `run` asks for permission to run a command.
+
+To try the application without using your plan's limits, put a link named `claude` to this script first in the `PATH` of your login shell and set `FAKE_CLAUDE_HOME` to an empty directory. Remove both afterwards.
+
+`tests/fixtures/claude/` holds recorded output of the real program, which the parser is tested with. When a new version of Claude Code is supported:
+
+1. Compare its changelog with ARCHITECTURE, sections 5.1 to 5.6.
+2. Run a few prompts in an empty directory with the options from section 5.1. Cover an allowed, a denied and an interrupted command, and a resumed session. This uses your plan's limits.
+3. Update the recordings. Remove identifiers, paths and account data first.
+4. Change `TESTED` in `src-tauri/src/agents/claude_code.rs`.
 
 ## Adding a command
 

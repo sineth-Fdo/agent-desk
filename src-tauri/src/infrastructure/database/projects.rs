@@ -66,10 +66,12 @@ pub fn rename(connection: &Connection, id: &str, name: &str) -> Result<bool, Dat
     Ok(changed > 0)
 }
 
-/// Returns `false` if there is no active project with this ID.
+/// Also withdraws the user's trust, because the directory can have other contents by the time it is
+/// added again. Returns `false` if there is no active project with this ID.
 pub fn archive(connection: &Connection, id: &str) -> Result<bool, DatabaseError> {
     let changed = connection.execute(
-        "UPDATE projects SET archived_at = ?2, updated_at = ?2 WHERE id = ?1 AND archived_at IS NULL",
+        "UPDATE projects SET archived_at = ?2, updated_at = ?2, trusted_at = NULL
+         WHERE id = ?1 AND archived_at IS NULL",
         params![id, now_ms()],
     )?;
     Ok(changed > 0)
@@ -81,4 +83,32 @@ fn read(row: &Row) -> rusqlite::Result<ProjectRow> {
         name: row.get(1)?,
         path: row.get(2)?,
     })
+}
+
+/// Returns the project's path, and whether its own agent settings may be used. `None` if there is
+/// no active project with this ID.
+pub fn trust(connection: &Connection, id: &str) -> Result<Option<(String, bool)>, DatabaseError> {
+    let trust = connection
+        .query_row(
+            "SELECT path, trusted_at IS NOT NULL FROM projects
+             WHERE id = ?1 AND archived_at IS NULL",
+            [id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    Ok(trust)
+}
+
+/// Returns `false` if there is no active project with this ID.
+pub fn set_trusted(
+    connection: &Connection,
+    id: &str,
+    trusted: bool,
+) -> Result<bool, DatabaseError> {
+    let now = now_ms();
+    let changed = connection.execute(
+        "UPDATE projects SET trusted_at = ?2, updated_at = ?3 WHERE id = ?1 AND archived_at IS NULL",
+        params![id, trusted.then_some(now), now],
+    )?;
+    Ok(changed > 0)
 }

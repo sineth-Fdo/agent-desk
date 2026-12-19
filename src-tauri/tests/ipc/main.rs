@@ -1,12 +1,17 @@
 //! Calls the commands the way the webview does, through the real capability file.
 
+mod agents;
 mod projects;
 mod services;
 mod workspaces;
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
-use agentdesk_lib::{commands, state::AppState};
+use agentdesk_lib::{
+    commands,
+    state::{AppState, Paths},
+};
 use serde_json::{Value, json};
 use tauri::ipc::{CallbackFn, InvokeBody};
 use tauri::test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder};
@@ -29,7 +34,13 @@ fn start_in(directory: tempfile::TempDir, data_dir: PathBuf, window_label: &str)
     let app = commands::register(mock_builder())
         .build(tauri::generate_context!())
         .unwrap();
-    app.manage(AppState::initialize(data_dir, std::sync::Arc::new(|_| ())));
+    let paths = Paths {
+        data_dir,
+        runtime_dir: directory.path().join("run"),
+        program: env!("CARGO_BIN_EXE_agentdesk").into(),
+    };
+    let (services, agents) = (Arc::new(|_: &_| ()), Arc::new(|_: &_| ()));
+    app.manage(AppState::initialize(paths, services, agents));
     let window = WebviewWindowBuilder::new(&app, window_label, Default::default())
         // Without this, Tauri creates the user's real data directory, even for a mock window.
         .data_directory(directory.path().join("webview"))
@@ -82,7 +93,7 @@ fn app_info_returns_structured_data() {
     let info = invoke(&test, "app_info", json!({})).unwrap();
     assert_eq!(info["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(info["dataDir"], test.directory.path().to_str().unwrap());
-    assert_eq!(info["database"]["schemaVersion"], 4);
+    assert_eq!(info["database"]["schemaVersion"], 5);
 }
 
 #[test]

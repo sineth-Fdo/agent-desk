@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-runtime-sign-in"
+description = "Enables the runtime_sign_in command without any pre-configured scope."
+commands.allow = ["runtime_sign_in"]
+
+[[permission]]
+identifier = "deny-runtime-sign-in"
+description = "Denies the runtime_sign_in command without any pre-configured scope."
+commands.deny = ["runtime_sign_in"]

@@ -12,6 +12,7 @@ import {
 import { useLayoutEffect, useRef } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 
+import { ApprovalBanner } from '../features/agents/ApprovalBanner';
 import { useAppInfo } from '../features/dashboard/useAppInfo';
 import { ErrorBoundary } from './ErrorBoundary';
 
@@ -60,12 +61,15 @@ export function AppLayout() {
           ))}
         </ul>
       </nav>
-      <main ref={main} tabIndex={-1} className="overflow-auto outline-none">
-        {/* Keyed by path, so a screen that failed does not block the others. */}
-        <ErrorBoundary key={pathname}>
-          <Outlet />
-        </ErrorBoundary>
-      </main>
+      <div className="flex min-h-0 min-w-0 flex-col">
+        <ApprovalBanner />
+        <main ref={main} tabIndex={-1} className="min-h-0 flex-1 overflow-auto outline-none">
+          {/* Keyed by path, so a screen that failed does not block the others. */}
+          <ErrorBoundary key={pathname}>
+            <Outlet />
+          </ErrorBoundary>
+        </main>
+      </div>
       <StatusBar />
     </div>
   );

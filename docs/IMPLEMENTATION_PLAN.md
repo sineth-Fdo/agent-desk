@@ -136,6 +136,31 @@ Starts with a short test against the real CLI that records sample output for fix
 Then: detection, sign-in status, agents, sessions, runs, trust, approvals.
 **Done when:** several sessions run in registered projects at once, one can be stopped without affecting the others, an approval can be granted and denied, and a session can be resumed after restarting AgentDesk.
 
+**Status:** complete, 20 December 2026. All parts of the criterion are covered by automated tests with a stand-in for `claude` in `src-tauri/tests/agents/`, and were repeated by hand in the release build with the real Claude Code 2.1.351 in temporary projects.
+
+Changes to the design, explained in ARCHITECTURE:
+
+- The hook settings are passed directly instead of through a generated file.
+- Approvals are shown in the session instead of a dialog, with a notice on every other screen. They are part of the session's state, so there is no separate event or list command.
+- A session records whether its conversation exists, because Claude Code needs a different option in each case.
+- `SIGINT` goes only to `claude`. Commands that an agent leaves running are ended with its run.
+- `AgentRuntime` only describes an agent program. Services and agents now share the code that starts and stops processes.
+- The `data://changed` event is still not needed.
+- Forms use `FieldGroup` instead of `fieldset`, also in earlier phases. With `fieldset`, the content below it jumped at the first click.
+
+Known limitations:
+
+- The answer is shown as plain text, without Markdown formatting.
+- The steps of a run are shown only for the latest run of a session, and not after a restart. Phase 6 stores them.
+- A request can only be allowed once or denied. There is no "always allow" and no reply to the agent with the reason.
+- Agents cannot ask the user a question or hand over a plan for approval, because `claude -p` does not offer these tools. In the **Plan only** mode the plan is the answer.
+- Two sessions can work in the same project and can undo each other's changes. AgentDesk only warns about it until Phase 9.
+- There is no limit on the number of agents that run at once.
+- Changed instructions of an agent apply only to new sessions.
+- Hooks inside skills, commands and subagents are not listed when a project is reviewed.
+- Claude Code versions that were not tested only cause a warning.
+- An agent that survived a crash of AgentDesk can only be stopped. Its output is lost, but the conversation can be continued.
+
 ### Phase 6: Activity
 Event normalization, batched storage, timeline, dashboard activity.
 **Done when:** recorded fixtures produce the expected events, and events are linked to the right agent and project after a restart.
@@ -161,7 +186,7 @@ End-to-end tests, security review, performance, database recovery, leave-running
 - **Rust unit tests:** state machines, graph checks, path validation, stream parsing.
 - **Rust integration tests:** a small Python script that can print, listen on a port, ignore `SIGTERM`, spawn detached children, exit or hang. Tests run it in real scopes.
 - **Frontend tests:** Vitest with the `services/` layer replaced by a mock.
-- **Agent tests:** a fake `claude` executable that replays recorded output. No account needed.
+- **Agent tests:** a fake `claude` program that takes the same options and answers in the same form, and recorded output of the real one for the parser. No account needed.
 - **End-to-end:** WebdriverIO with the Tauri service, for a few critical flows, from Phase 10. Until then, each phase is checked by hand in the release build.
 
 ## Risks
@@ -170,7 +195,7 @@ End-to-end tests, security review, performance, database recovery, leave-running
 | - | - | - | - |
 | Claude Code changes its flags or output | High | High | One adapter module, recorded fixtures, tested-version warning |
 | `--bare` becomes the default for `-p` | Documented as planned | High | Watch release notes; see ARCHITECTURE section 5.6 |
-| Parallel agents exhaust subscription limits | High | Medium | Show limits and errors clearly; cap parallel runs |
+| Parallel agents exhaust subscription limits | High | Medium | Show limits and errors clearly; cap parallel runs (Phase 9) |
 | Agents conflict in a shared working tree | Medium | Medium | Warn when a second session starts in the same project, until worktrees exist |
 | WebKitGTK slows down with Monaco and heavy logs | Medium | Medium | Load Monaco on demand. Logs are batched and were measured in Phase 4. |
 | A package built on Ubuntu 26.04 does not run on older systems | High | Low for personal use | Build releases in an Ubuntu 22.04 container |

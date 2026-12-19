@@ -3,6 +3,11 @@ import { Route, Routes } from 'react-router';
 
 import { AppLayout } from './components/AppLayout';
 import { PlannedScreen } from './components/PlannedScreen';
+import { AgentFormScreen } from './features/agents/AgentFormScreen';
+import { AgentsScreen } from './features/agents/AgentsScreen';
+import { NewSessionScreen } from './features/agents/NewSessionScreen';
+import { SessionScreen } from './features/agents/SessionScreen';
+import { useSessionEvents } from './features/agents/useSessions';
 import { DashboardScreen } from './features/dashboard/DashboardScreen';
 import { ProjectScreen } from './features/projects/ProjectScreen';
 import { ProjectsScreen } from './features/projects/ProjectsScreen';
@@ -20,12 +25,6 @@ import { WorkspacesScreen } from './features/workspaces/WorkspacesScreen';
 import { ipc } from './services/ipc';
 
 const planned = [
-  {
-    path: 'agents',
-    title: 'AI Agents',
-    purpose: 'Run Claude Code sessions in your projects.',
-    phase: 5,
-  },
   {
     path: 'tasks',
     title: 'Tasks',
@@ -50,6 +49,7 @@ export function App() {
   const settings = useSettings();
   useTheme(settings.data?.theme ?? 'dark');
   useServiceEvents();
+  useSessionEvents();
   const [isClosing, setIsClosing] = useState(false);
   useEffect(() => ipc.onClosing(() => setIsClosing(true)), []);
   if (isClosing) return <ClosingScreen />;
@@ -75,6 +75,13 @@ export function App() {
           <Route path=":projectId/services/new" element={<ServiceFormScreen />} />
           <Route path=":projectId/services/:serviceId" element={<ServiceScreen />} />
           <Route path=":projectId/services/:serviceId/edit" element={<ServiceFormScreen />} />
+        </Route>
+        <Route path="agents">
+          <Route index element={<AgentsScreen />} />
+          <Route path="new" element={<AgentFormScreen />} />
+          <Route path=":agentId/edit" element={<AgentFormScreen />} />
+          <Route path="sessions/new" element={<NewSessionScreen />} />
+          <Route path="sessions/:sessionId" element={<SessionScreen />} />
         </Route>
         <Route path="settings" element={<SettingsScreen />} />
       </Route>

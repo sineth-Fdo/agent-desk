@@ -20,7 +20,7 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Set for every managed process. Children inherit it.
 const MARKER: &str = "AGENTDESK_RUN_ID";
 /// Without it, systemd writes the whole command line to the system log, with any secret in it.
-const DESCRIPTION: &str = "--description=AgentDesk service";
+const DESCRIPTION: &str = "--description=AgentDesk run";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "lowercase")]
@@ -207,7 +207,7 @@ impl Group {
         members
     }
 
-    fn contains(&self, pid: i32) -> bool {
+    pub fn contains(&self, pid: i32) -> bool {
         match self {
             Self::Cgroup(path) => fs::read_to_string(format!("/proc/{pid}/cgroup"))
                 .ok()
@@ -224,9 +224,14 @@ impl Group {
         }
     }
 
+    /// Asks only the process that AgentDesk started to stop what it is doing.
+    pub fn interrupt(&self, leader: Option<u32>) {
+        self.send(Signal::INT, leader, std::iter::empty());
+    }
+
     /// Asks every process to end.
     pub fn terminate(&self, leader: Option<u32>) {
-        self.signal(Signal::TERM, leader);
+        self.send(Signal::TERM, leader, self.members());
     }
 
     /// Ends every process immediately. Call it until the group is empty: with a marker, a process
@@ -239,14 +244,14 @@ impl Group {
                 Err(error) => tracing::warn!(%error, "could not kill a scope"),
             }
         }
-        self.signal(Signal::KILL, leader);
+        self.send(Signal::KILL, leader, self.members());
     }
 
     /// `leader` is the process that AgentDesk started, if it was not collected yet. Its ID cannot
     /// have been reused, so it needs no check.
-    fn signal(&self, signal: Signal, leader: Option<u32>) {
+    fn send(&self, signal: Signal, leader: Option<u32>, targets: impl IntoIterator<Item = i32>) {
         let leader = leader.and_then(|pid| i32::try_from(pid).ok());
-        let mut targets = self.members();
+        let mut targets: BTreeSet<i32> = targets.into_iter().collect();
         targets.extend(leader);
         for pid in targets {
             // Opened before the check: if the process ends and its ID is reused, the handle still

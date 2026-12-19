@@ -1,12 +1,6 @@
-import {
-  queryOptions,
-  useMutation,
-  useQuery,
-  useQueryClient,
-  type QueryClient,
-} from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { createLiveStatuses } from '../../lib/liveStatuses';
 import { queryKeys, reloadSetup } from '../../lib/queryKeys';
 import { ipc } from '../../services/ipc';
 import type { ServiceDetails } from '../../types/generated/ServiceDetails';
@@ -30,65 +24,25 @@ export function useServiceDetails(id: string | undefined) {
   });
 }
 
-/** Adds changes to the known statuses. A late message cannot replace a newer one. */
-function merge(known: ServiceStatus[], changes: ServiceStatus[]): ServiceStatus[] {
-  const latest = new Map(known.map((status) => [status.serviceId, status]));
-  for (const change of changes) {
-    const current = latest.get(change.serviceId);
-    if (!current || change.version > current.version) latest.set(change.serviceId, change);
-  }
-  return [...latest.values()];
-}
-
-const knownStatuses = (client: QueryClient) =>
-  client.getQueryData<ServiceStatus[]>(queryKeys.serviceStatuses) ?? [];
-
-const statusQuery = (client: QueryClient) =>
-  queryOptions({
-    queryKey: queryKeys.serviceStatuses,
-    // A change can be reported while the list is on its way.
-    queryFn: async () => merge(await ipc.listServiceStatuses(), knownStatuses(client)),
-    // Otherwise the list is dropped while no screen shows it. The next change would then be taken
-    // for the whole list, and every other service would be shown as stopped.
-    gcTime: Infinity,
-  });
-
-/** Returns a function that looks up the current status of a service. */
-export function useServiceStatuses() {
-  const client = useQueryClient();
-  const statuses = useQuery(statusQuery(client));
-  const byId = new Map(statuses.data?.map((status) => [status.serviceId, status]));
-  return {
-    error: statuses.error,
-    retry: () => void statuses.refetch(),
-    /** `undefined` while nothing is known yet. */
-    statusOf: (id: string): ServiceStatus | undefined =>
-      byId.get(id) ?? (statuses.data ? stoppedStatus(id) : undefined),
-  };
-}
-
-/** Services that were not started in this session have no status of their own. */
-const stoppedStatus = (serviceId: string): ServiceStatus => ({
-  serviceId,
-  state: 'stopped',
-  version: 0,
-  failure: null,
-  ports: [],
-  forced: false,
+const statuses = createLiveStatuses<ServiceStatus>({
+  queryKey: queryKeys.serviceStatuses,
+  list: () => ipc.listServiceStatuses(),
+  subscribe: (handler) => ipc.onServiceStatus(handler),
+  idOf: (status) => status.serviceId,
+  initial: (serviceId) => ({
+    serviceId,
+    state: 'stopped',
+    version: 0,
+    failure: null,
+    ports: [],
+    forced: false,
+  }),
 });
 
-/** Keeps the statuses up to date. Used once, for the whole application. */
-export function useServiceEvents() {
-  const client = useQueryClient();
-  useEffect(() => {
-    const unsubscribe = ipc.onServiceStatus((status) => {
-      client.setQueryData(queryKeys.serviceStatuses, merge(knownStatuses(client), [status]));
-    });
-    // Changes are only useful on top of the whole list.
-    void client.prefetchQuery(statusQuery(client));
-    return unsubscribe;
-  }, [client]);
-}
+/** Returns a function that looks up the current status of a service. */
+export const useServiceStatuses = statuses.useStatuses;
+
+export const useServiceEvents = statuses.useEvents;
 
 /** Creates a service if `id` is null. Resolves to the service's ID. */
 export function useSaveService(projectId: string) {

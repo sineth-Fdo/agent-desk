@@ -1,9 +1,11 @@
 //! The SQLite connection, migrations and backups.
 
+pub mod agents;
 pub mod process_runs;
 pub mod profiles;
 pub mod projects;
 pub mod services;
+pub mod sessions;
 pub mod settings;
 pub mod workspaces;
 
@@ -29,6 +31,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../../migrations/0002_projects.sql"),
     include_str!("../../../migrations/0003_workspaces.sql"),
     include_str!("../../../migrations/0004_services.sql"),
+    include_str!("../../../migrations/0005_agents.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -166,7 +169,7 @@ impl Database {
 }
 
 /// The current time as stored in the database: Unix milliseconds, UTC.
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_millis() as i64)
@@ -260,6 +263,50 @@ mod tests {
                 );
             });
         }
+    }
+
+    #[test]
+    fn rebuilding_the_process_table_keeps_its_rows() {
+        let (_directory, path) = temp_database();
+        let old = Database::open_with(&path, &MIGRATIONS[..4]).unwrap();
+        with_connection(&old, |connection| {
+            connection
+                .execute_batch(
+                    "INSERT INTO projects VALUES ('p', 'Shop', '/shop', NULL, 1, 1);
+                     INSERT INTO services (id, project_id, name, command, created_at, updated_at)
+                       VALUES ('s', 'p', 'API', 'run', 1, 1);
+                     INSERT INTO process_runs (id, service_id, boot_id, started_at, ended_at, exit_code)
+                       VALUES ('done', 's', 'boot', 1, 2, 3);
+                     INSERT INTO process_runs (id, service_id, boot_id, started_at)
+                       VALUES ('open', 's', 'boot', 4);",
+                )
+                .unwrap();
+        });
+        drop(old);
+
+        let new = Database::open(&path).unwrap();
+        with_connection(&new, |connection| {
+            let open = process_runs::list_open(connection).unwrap();
+            let [run] = &open[..] else {
+                panic!("{open:?}");
+            };
+            assert_eq!(
+                (&*run.id, &*run.service_id, &*run.boot_id),
+                ("open", "s", "boot")
+            );
+            let exit_code: i64 = connection
+                .query_row(
+                    "SELECT exit_code FROM process_runs WHERE id = 'done'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(exit_code, 3);
+            // Each process belongs to a service or to an agent.
+            let orphan = "INSERT INTO process_runs (id, boot_id, started_at) VALUES ('x', 'b', 1)";
+            assert!(connection.execute(orphan, []).is_err());
+            assert!(sessions::list_open(connection).unwrap().is_empty());
+        });
     }
 
     #[test]

@@ -44,9 +44,58 @@ pub fn validate_description(description: &str) -> Result<String, InvalidText> {
     }
 }
 
+/// Returns at most `max` characters. The last one is an ellipsis if something was left out.
+pub fn shorten(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_owned();
+    }
+    let kept: String = text.chars().take(max - 1).collect();
+    format!("{}\u{2026}", kept.trim_end())
+}
+
+/// Makes characters visible that could hide or reorder other text, so that what the user reads is
+/// what would be run.
+pub fn reveal(text: &str) -> String {
+    let mut shown = String::with_capacity(text.len());
+    for character in text.chars() {
+        if is_invisible(character) {
+            shown.push_str(&format!("\\u{{{:x}}}", u32::from(character)));
+        } else {
+            shown.push(character);
+        }
+    }
+    shown
+}
+
+fn is_invisible(character: char) -> bool {
+    matches!(
+        character,
+        '\u{ad}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{180e}' | '\u{3164}' | '\u{feff}'
+            | '\u{ffa0}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}'
+            | '\u{e0000}'..='\u{e007f}'
+    ) || (character.is_control() && !matches!(character, '\n' | '\t'))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_text_is_shortened() {
+        assert_eq!(shorten("abc", 3), "abc");
+        assert_eq!(shorten("abcd", 3), "ab\u{2026}");
+        assert_eq!(shorten("a bcd", 3), "a\u{2026}");
+    }
+
+    #[test]
+    fn text_cannot_hide_what_it_says() {
+        assert_eq!(reveal("a\n\tb \u{e9}"), "a\n\tb \u{e9}");
+        assert_eq!(reveal("ls\r\u{202e}x\u{200b}"), r"ls\u{d}\u{202e}x\u{200b}");
+        assert_eq!(reveal("\u{1b}[8mrm"), r"\u{1b}[8mrm");
+    }
 
     #[test]
     fn names_are_trimmed_and_checked() {

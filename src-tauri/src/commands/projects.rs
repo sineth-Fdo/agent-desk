@@ -2,6 +2,7 @@ use tauri::{Runtime, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::application;
+use crate::application::projects::ProjectTrust;
 use crate::domain::project::Project;
 use crate::error::AppError;
 use crate::state::AppState;
@@ -46,5 +47,29 @@ pub async fn project_rename(
 
 #[tauri::command]
 pub async fn project_remove(state: State<'_, AppState>, id: String) -> Result<(), AppError> {
-    Ok(application::projects::remove(state.database()?, state.supervisor()?, id).await?)
+    Ok(application::projects::remove(
+        state.database()?,
+        state.supervisor()?,
+        state.sessions()?,
+        id,
+    )
+    .await?)
+}
+
+/// Returns whether agents may use the project's own settings, and what those contain.
+#[tauri::command]
+pub async fn project_trust_get(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<ProjectTrust, AppError> {
+    Ok(application::projects::trust(state.database()?, state.sessions()?, id).await?)
+}
+
+#[tauri::command]
+pub async fn project_trust_set(
+    state: State<'_, AppState>,
+    id: String,
+    trusted: bool,
+) -> Result<(), AppError> {
+    Ok(application::projects::set_trust(state.database()?, id, trusted).await?)
 }

@@ -4,25 +4,23 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use serde::Serialize;
-use tauri::async_runtime::JoinHandle;
 use tokio::sync::{OnceCell, watch};
-use ts_rs::TS;
 
-use super::containment::{Containment, ContainmentKind};
-use super::environment::Environment;
+use super::host::Host;
 use super::logs::{LogBatch, ServiceLog};
+pub use super::managed::StopRequest;
+use super::managed::boot_id;
 use super::service_run::{self, Dependency};
+use super::viewers::Viewers;
 use crate::domain::process::{ServiceState, ServiceStatus};
 use crate::domain::service::EnvVariable;
 use crate::infrastructure::database::process_runs::{self, Ending};
 use crate::infrastructure::database::{Database, DatabaseError};
 
-const SHELL_TIMEOUT: Duration = Duration::from_secs(10);
 /// Time on top of a service's own limit for its processes to disappear once they were killed.
 const KILL_MARGIN: Duration = Duration::from_secs(5);
 /// The service's own limit is not known when its process comes from an earlier session.
@@ -48,15 +46,6 @@ pub struct ServiceSpec {
     pub depends_on: Vec<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum StopRequest {
-    None,
-    /// Ask the processes to end, and kill them when the time limit of the service has passed.
-    Graceful,
-    /// Kill them now.
-    Force,
-}
-
 #[derive(Debug, thiserror::Error)]
 pub enum StartError {
     #[error("AgentDesk is closing.")]
@@ -69,16 +58,6 @@ pub enum StartError {
     LeftOver(String),
 }
 
-/// Whether services run under the intended conditions, for the Settings screen.
-#[derive(Debug, Clone, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct RunnerStatus {
-    pub containment: ContainmentKind,
-    /// Why services do not get the environment of the login shell.
-    pub environment_problem: Option<String>,
-}
-
 #[derive(Clone)]
 pub struct Supervisor(Arc<Shared>);
 
@@ -87,13 +66,11 @@ pub(super) struct Shared {
     pub(super) database: Database,
     log_dir: PathBuf,
     listener: StatusListener,
-    containment: OnceCell<Containment>,
-    environment: OnceCell<Environment>,
+    pub(super) host: Arc<Host>,
     reconciled: OnceCell<()>,
     version: AtomicU64,
     registry: Mutex<Registry>,
-    viewers: Mutex<HashMap<u32, JoinHandle<()>>>,
-    next_viewer: AtomicU32,
+    viewers: Viewers,
 }
 
 #[derive(Default)]
@@ -126,32 +103,28 @@ impl Entry {
 }
 
 impl Supervisor {
-    pub fn new(database: Database, log_dir: PathBuf, listener: StatusListener) -> Self {
+    pub fn new(
+        database: Database,
+        host: Arc<Host>,
+        log_dir: PathBuf,
+        listener: StatusListener,
+    ) -> Self {
         Self(Arc::new(Shared {
             database,
             log_dir,
             listener,
-            containment: OnceCell::new(),
-            environment: OnceCell::new(),
+            host,
             reconciled: OnceCell::new(),
             version: AtomicU64::new(0),
             registry: Mutex::default(),
-            viewers: Mutex::default(),
-            next_viewer: AtomicU32::new(0),
+            viewers: Viewers::default(),
         }))
-    }
-
-    /// For tests that need a certain containment or environment.
-    pub fn with_host(self, containment: Containment, environment: Environment) -> Self {
-        let _ = self.0.containment.set(containment);
-        let _ = self.0.environment.set(environment);
-        self
     }
 
     /// Does the slow preparations early, so that the first start does not have to wait for them.
     pub async fn prepare(&self) {
         self.ready().await;
-        self.0.environment().await;
+        self.0.host.environment().await;
     }
 
     /// Waits until processes of earlier sessions are accounted for.
@@ -163,13 +136,6 @@ impl Supervisor {
             }
         };
         shared.reconciled.get_or_init(reconcile).await;
-    }
-
-    pub async fn runner_status(&self) -> RunnerStatus {
-        RunnerStatus {
-            containment: self.0.containment().await.kind(),
-            environment_problem: self.0.environment().await.problem.clone(),
-        }
     }
 
     /// The services that were started, or found running, in this session. All others are stopped.
@@ -322,44 +288,21 @@ impl Supervisor {
         send: impl Fn(LogBatch) + Send + Sync + 'static,
     ) -> u32 {
         let log = self.log(service_id);
-        let viewer = self.0.next_viewer.fetch_add(1, Ordering::Relaxed);
-        let task = tauri::async_runtime::spawn(async move { log.follow(send).await });
-        self.0.viewers().insert(viewer, task);
-        viewer
+        self.0.viewers.start(async move { log.follow(send).await })
     }
 
-    /// For when the page that shows the output is gone, so that it cannot say so itself.
     pub fn unfollow_all_logs(&self) {
-        for (_, task) in self.0.viewers().drain() {
-            task.abort();
-        }
+        self.0.viewers.end_all();
     }
 
     pub fn unfollow_log(&self, viewer: u32) {
-        if let Some(task) = self.0.viewers().remove(&viewer) {
-            task.abort();
-        }
+        self.0.viewers.end(viewer);
     }
 }
 
 impl Shared {
     fn registry(&self) -> MutexGuard<'_, Registry> {
         self.registry.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn viewers(&self) -> MutexGuard<'_, HashMap<u32, JoinHandle<()>>> {
-        self.viewers.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    pub(super) async fn containment(&self) -> &Containment {
-        self.containment.get_or_init(Containment::detect).await
-    }
-
-    pub(super) async fn environment(&self) -> &Environment {
-        let ask = || async {
-            Environment::from_login_shell(self.containment().await, SHELL_TIMEOUT).await
-        };
-        self.environment.get_or_init(ask).await
     }
 
     fn entry<'a>(&self, registry: &'a mut Registry, service_id: &str) -> &'a mut Entry {
@@ -385,7 +328,7 @@ impl Shared {
 
     /// Finds out what became of runs whose end an earlier session did not record.
     async fn reconcile(self: &Arc<Self>) -> Result<(), DatabaseError> {
-        let containment = self.containment().await;
+        let containment = self.host.containment().await;
         let boot_id = boot_id();
         let open = self
             .database
@@ -451,11 +394,4 @@ impl Handle {
     pub(super) fn is_forced(&self) -> bool {
         *self.stop.borrow() == StopRequest::Force
     }
-}
-
-/// Identifies the time since the computer was started.
-pub(super) fn boot_id() -> String {
-    fs::read_to_string("/proc/sys/kernel/random/boot_id")
-        .map(|id| id.trim().to_owned())
-        .unwrap_or_default()
 }

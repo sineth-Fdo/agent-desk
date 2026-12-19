@@ -25,9 +25,9 @@ beforeEach(() => {
 
 test('shows the data returned by Rust', async () => {
   renderApp();
-  expect(screen.getByRole('status')).toHaveTextContent('Connecting to the database…');
+  expect(screen.getByRole('contentinfo')).toHaveTextContent('Connecting to the database…');
   expect(await screen.findByText('/data/agentdesk.db')).toBeInTheDocument();
-  expect(screen.getByRole('status')).toHaveTextContent('Database ready');
+  expect(screen.getByRole('contentinfo')).toHaveTextContent('Database ready');
 });
 
 test('every navigation item opens its screen', async () => {
@@ -57,7 +57,7 @@ test('explains a database failure without offering a retry that cannot work', as
   const alert = await screen.findByRole('alert');
   expect(alert).toHaveTextContent('AgentDesk could not open its database.');
   expect(alert).toHaveTextContent('disk I/O error');
-  expect(screen.getByRole('status')).toHaveTextContent('Database unavailable');
+  expect(screen.getByRole('contentinfo')).toHaveTextContent('Database unavailable');
   expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
 });
 

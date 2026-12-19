@@ -2,12 +2,14 @@
 //!
 //! A new command must be added in three places: `register` below, the list in `build.rs`, and
 //! `capabilities/main.json`. The tests in `tests/ipc/` call every
-//! command except the directory chooser, which needs a real window.
+//! command except the directory chooser and the sign-in, which open windows of their own.
 
+pub mod agents;
 pub mod app;
 pub mod profiles;
 pub mod projects;
 pub mod services;
+pub mod sessions;
 pub mod settings;
 pub mod workspaces;
 
@@ -21,6 +23,8 @@ pub fn register<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         projects::project_list,
         projects::project_rename,
         projects::project_remove,
+        projects::project_trust_get,
+        projects::project_trust_set,
         settings::settings_get,
         settings::settings_set,
         workspaces::workspace_list,
@@ -47,5 +51,21 @@ pub fn register<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         profiles::profile_create,
         profiles::profile_update,
         profiles::profile_delete,
+        agents::runtime_status,
+        agents::runtime_sign_in,
+        agents::agent_list,
+        agents::agent_create,
+        agents::agent_update,
+        agents::agent_delete,
+        sessions::session_list,
+        sessions::session_status_list,
+        sessions::session_run_list,
+        sessions::session_create,
+        sessions::session_prompt,
+        sessions::session_stop,
+        sessions::session_delete,
+        sessions::session_follow,
+        sessions::session_unfollow,
+        sessions::approval_decide,
     ])
 }

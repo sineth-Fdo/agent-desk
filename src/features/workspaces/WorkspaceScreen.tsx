@@ -5,6 +5,7 @@ import { Button, ButtonLink } from '../../components/Button';
 import { Confirmation } from '../../components/Confirmation';
 import { LoadState } from '../../components/LoadState';
 import { Screen } from '../../components/Screen';
+import { ProjectSessions } from '../agents/ProjectSessions';
 import { ProjectInfo } from '../projects/ProjectInfo';
 import { UnknownWorkspace } from './UnknownWorkspace';
 import { WorkspaceServices } from './WorkspaceServices';
@@ -71,6 +72,7 @@ function Details({ workspace, loadState }: DetailsProps) {
         </p>
       )}
       <WorkspaceServices workspace={workspace} />
+      <ProjectSessions projects={workspace.projects} />
       <section aria-labelledby="workspace-projects">
         <h2 id="workspace-projects" className="mb-2 font-medium">
           Projects

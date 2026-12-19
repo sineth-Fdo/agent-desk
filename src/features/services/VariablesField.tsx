@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 
 import { Button } from '../../components/Button';
-import { Select, TextField } from '../../components/fields';
+import { FieldGroup, Select, TextField } from '../../components/fields';
 import type { EnvSource } from '../../types/generated/EnvSource';
 import type { EnvVariable } from '../../types/generated/EnvVariable';
 
@@ -16,8 +16,7 @@ export function VariablesField({ variables, onChange }: Props) {
     onChange(variables.map((old, position) => (position === index ? { ...old, ...changes } : old)));
 
   return (
-    <fieldset className="min-w-0">
-      <legend className="text-muted mb-1 text-xs">Variables</legend>
+    <FieldGroup legend="Variables">
       <p className="mb-2">
         Values are stored without encryption. For a secret, choose “Copy from my environment” and
         enter the name of a variable that your login shell sets.
@@ -69,6 +68,6 @@ export function VariablesField({ variables, onChange }: Props) {
           Add variable
         </Button>
       </div>
-    </fieldset>
+    </FieldGroup>
   );
 }

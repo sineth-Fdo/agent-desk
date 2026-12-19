@@ -12,6 +12,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use agentdesk_lib::agents::claude_code::ClaudeCode;
+use agentdesk_lib::agents::sessions::Sessions;
 use agentdesk_lib::application::{projects, services, workspaces};
 use agentdesk_lib::domain::process::{FailureReason, ServiceState, ServiceStatus};
 use agentdesk_lib::domain::service::ServiceDetails;
@@ -19,6 +21,7 @@ use agentdesk_lib::domain::workspace::WorkspaceDetails;
 use agentdesk_lib::infrastructure::database::{DATABASE_FILE, Database};
 use agentdesk_lib::process::containment::Containment;
 use agentdesk_lib::process::environment::Environment;
+use agentdesk_lib::process::host::Host;
 use agentdesk_lib::process::supervisor::{StopRequest, Supervisor};
 
 /// Long enough for a slow machine. Nothing waits this long if it works.
@@ -65,10 +68,10 @@ impl Session {
         let recorded = Arc::clone(&history);
         let supervisor = Supervisor::new(
             database.clone(),
+            Arc::new(Host::with(containment, Environment::inherited(None))),
             directory.path().join("data/logs"),
             Arc::new(move |status: &ServiceStatus| recorded.lock().unwrap().push(status.clone())),
-        )
-        .with_host(containment, Environment::inherited(None));
+        );
         Self {
             database,
             supervisor,
@@ -87,6 +90,21 @@ impl Session {
             Containment::detect().await,
             self.project_id.clone(),
             self.project.clone(),
+        )
+    }
+
+    /// Without any agent.
+    fn sessions(&self) -> Sessions {
+        Sessions::new(
+            self.database.clone(),
+            Arc::new(Host::with(
+                Containment::Marker,
+                Environment::inherited(None),
+            )),
+            Arc::new(ClaudeCode),
+            "/agentdesk".into(),
+            self.directory.path().join("run"),
+            Arc::new(|_: &_| ()),
         )
     }
 

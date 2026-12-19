@@ -241,7 +241,7 @@ test('closing shows what is still running and can be forced', async () => {
   renderApp('/settings');
   await screen.findByText(/own systemd scope/);
   act(() => backend.sendClosing());
-  expect(await screen.findByText('Stopping services…')).toBeInTheDocument();
+  expect(await screen.findByText('Closing…')).toBeInTheDocument();
   expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
   await send('api', 'stopping', { version: 2 });
   expect(await screen.findByRole('listitem')).toHaveTextContent('APIStopping…');

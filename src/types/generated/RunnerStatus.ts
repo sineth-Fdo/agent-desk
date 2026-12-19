@@ -2,10 +2,10 @@
 import type { ContainmentKind } from "./ContainmentKind";
 
 /**
- * Whether services run under the intended conditions, for the Settings screen.
+ * Whether processes run under the intended conditions, for the Settings screen.
  */
 export type RunnerStatus = { containment: ContainmentKind, 
 /**
- * Why services do not get the environment of the login shell.
+ * Why processes do not get the environment of the login shell.
  */
 environmentProblem: string | null, };

@@ -48,6 +48,26 @@ export function TextArea({ label, ...props }: ComponentProps<'textarea'> & { lab
   );
 }
 
+interface FieldGroupProps {
+  legend: string;
+  role?: 'group' | 'radiogroup';
+  children: ReactNode;
+}
+
+/** Not a `fieldset`: WebKitGTK counts the height of a `legend` twice until the next layout, so that
+ * everything below moves up at the first click. */
+export function FieldGroup({ legend, role = 'group', children }: FieldGroupProps) {
+  const id = useId();
+  return (
+    <div role={role} aria-labelledby={id} className="min-w-0">
+      <div id={id} className="text-muted mb-1 text-xs">
+        {legend}
+      </div>
+      {children}
+    </div>
+  );
+}
+
 interface CheckboxListProps<Item extends { id: string }> {
   legend: string;
   /** Shown instead of an empty list. */
@@ -66,8 +86,7 @@ export function CheckboxList<Item extends { id: string }>(props: CheckboxListPro
     props.onChange(next);
   };
   return (
-    <fieldset className="min-w-0">
-      <legend className="text-muted mb-1 text-xs">{props.legend}</legend>
+    <FieldGroup legend={props.legend}>
       {props.items.length === 0 ? (
         <p>{props.empty}</p>
       ) : (
@@ -87,7 +106,7 @@ export function CheckboxList<Item extends { id: string }>(props: CheckboxListPro
           ))}
         </ul>
       )}
-    </fieldset>
+    </FieldGroup>
   );
 }
 
