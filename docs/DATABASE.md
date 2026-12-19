@@ -1,0 +1,260 @@
+# Database
+
+AgentDesk uses one SQLite file, `agentdesk.db`, in the directory Tauri reports as the application data directory (on Linux, `~/.local/share/<app identifier>/`). Log files are stored next to it in `logs/`.
+
+## Conventions
+
+- Primary keys are UUIDv7 text, generated in Rust. `agent_events` uses an integer key because it is append-only and high-volume.
+- Timestamps are integers: Unix milliseconds, UTC.
+- Enumerations are text with a `CHECK` constraint.
+- Each connection sets `foreign_keys = ON`, `journal_mode = WAL`, `synchronous = NORMAL` and `busy_timeout = 5000`.
+
+## What is not stored
+
+- **Claude credentials**, or any output of `claude auth status` beyond sign-in state and method.
+- **Project source files.** Agent tool results contain file contents, so raw agent messages are not stored. Events keep only the tool name, path, status and a short summary.
+- **Secret values.** A service variable is either a literal, meant for non-secret values, or the name of a variable to take from the user's environment. Services can also reference an env file by path.
+- **Process output.** It goes to rotating log files.
+
+## Relationships
+
+```
+workspaces ─┬─< workspace_projects >─ projects ─┬─< services ─┬─< service_env
+            └─< profiles ─< profile_services >──┼────┘        └─< service_dependencies
+                                                ├─< agent_sessions ─< agent_runs ─< agent_events
+agents ─────────────────────────────────────────┼──────┘                 └─< approvals
+                                                └─< tasks ─< task_dependencies
+services, agent_runs ─< process_runs
+```
+
+Design decisions:
+
+- **A service belongs to a project, not a workspace.** If two workspaces share a project, they share its service, so it cannot be started twice on the same port. Profiles choose which services a workspace starts.
+- **Removing a project archives it.** It disappears from the UI, and its history remains readable. Adding the same path again restores it. Files on disk are never touched.
+- **Dependency cycles** are rejected in Rust when saving. SQLite only prevents a row from depending on itself.
+
+## Schema
+
+Each phase adds only the tables it uses, as its own migration. This is the complete target schema.
+
+```sql
+-- Phase 1 ------------------------------------------------------------------
+CREATE TABLE settings (
+  key        TEXT PRIMARY KEY,
+  value      TEXT NOT NULL CHECK (json_valid(value)),
+  updated_at INTEGER NOT NULL
+) STRICT;
+
+-- Phase 2 ------------------------------------------------------------------
+CREATE TABLE projects (
+  id          TEXT PRIMARY KEY,
+  name        TEXT NOT NULL CHECK (length(trim(name)) > 0),
+  path        TEXT NOT NULL UNIQUE,              -- canonical absolute path
+  is_git_repo INTEGER NOT NULL DEFAULT 0 CHECK (is_git_repo IN (0, 1)),
+  tech_tags   TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(tech_tags)),
+  trusted_at  INTEGER,                           -- NULL: project settings not trusted
+  archived_at INTEGER,
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL
+) STRICT;
+
+-- Phase 3 ------------------------------------------------------------------
+CREATE TABLE workspaces (
+  id          TEXT PRIMARY KEY,
+  name        TEXT NOT NULL UNIQUE CHECK (length(trim(name)) > 0),
+  description TEXT NOT NULL DEFAULT '',
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE workspace_projects (
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  project_id   TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  position     INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (workspace_id, project_id)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX idx_workspace_projects_project ON workspace_projects(project_id);
+
+-- Phase 4 ------------------------------------------------------------------
+CREATE TABLE services (
+  id                 TEXT PRIMARY KEY,
+  project_id         TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  name               TEXT NOT NULL CHECK (length(trim(name)) > 0),
+  working_subdir     TEXT NOT NULL DEFAULT '',   -- relative to the project path
+  command            TEXT NOT NULL CHECK (length(command) > 0),
+  args               TEXT NOT NULL DEFAULT '[]'
+                       CHECK (json_valid(args) AND json_type(args) = 'array'),
+  env_file           TEXT,                       -- relative to the project path
+  expected_port      INTEGER CHECK (expected_port BETWEEN 1 AND 65535),
+  startup_timeout_ms INTEGER NOT NULL DEFAULT 60000 CHECK (startup_timeout_ms > 0),
+  stop_timeout_ms    INTEGER NOT NULL DEFAULT 10000 CHECK (stop_timeout_ms > 0),
+  created_at         INTEGER NOT NULL,
+  updated_at         INTEGER NOT NULL,
+  UNIQUE (project_id, name)
+) STRICT;
+
+CREATE TABLE service_env (
+  service_id TEXT NOT NULL REFERENCES services(id) ON DELETE CASCADE,
+  name       TEXT NOT NULL,
+  source     TEXT NOT NULL CHECK (source IN ('literal', 'inherit')),
+  value      TEXT NOT NULL,                      -- literal value, or source variable name
+  PRIMARY KEY (service_id, name)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE service_dependencies (
+  service_id    TEXT NOT NULL REFERENCES services(id) ON DELETE CASCADE,
+  depends_on_id TEXT NOT NULL REFERENCES services(id) ON DELETE CASCADE,
+  PRIMARY KEY (service_id, depends_on_id),
+  CHECK (service_id <> depends_on_id)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX idx_service_dependencies_reverse ON service_dependencies(depends_on_id);
+
+CREATE TABLE profiles (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  name         TEXT NOT NULL,
+  is_default   INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+  UNIQUE (workspace_id, name)
+) STRICT;
+CREATE UNIQUE INDEX idx_profiles_one_default ON profiles(workspace_id) WHERE is_default = 1;
+
+CREATE TABLE profile_services (
+  profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  service_id TEXT NOT NULL REFERENCES services(id) ON DELETE CASCADE,
+  PRIMARY KEY (profile_id, service_id)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX idx_profile_services_service ON profile_services(service_id);
+
+-- Phase 4: process_runs is created without agent_run_id, which Phase 5 adds.
+-- Phase 5 ------------------------------------------------------------------
+CREATE TABLE agents (
+  id              TEXT PRIMARY KEY,
+  name            TEXT NOT NULL UNIQUE CHECK (length(trim(name)) > 0),
+  runtime         TEXT NOT NULL DEFAULT 'claude_code',
+  model           TEXT,                          -- NULL: the CLI's default
+  instructions    TEXT NOT NULL DEFAULT '',
+  permission_mode TEXT NOT NULL DEFAULT 'default'
+                    CHECK (permission_mode IN ('default', 'acceptEdits', 'plan')),
+  archived_at     INTEGER,
+  created_at      INTEGER NOT NULL,
+  updated_at      INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE agent_sessions (
+  id                  TEXT PRIMARY KEY,
+  agent_id            TEXT NOT NULL REFERENCES agents(id),
+  project_id          TEXT NOT NULL REFERENCES projects(id),
+  external_session_id TEXT NOT NULL UNIQUE,      -- UUID passed to --session-id / --resume
+  title               TEXT NOT NULL DEFAULT '',
+  working_dir         TEXT NOT NULL,
+  created_at          INTEGER NOT NULL,
+  last_activity_at    INTEGER NOT NULL
+) STRICT;
+CREATE INDEX idx_agent_sessions_project ON agent_sessions(project_id, last_activity_at DESC);
+CREATE INDEX idx_agent_sessions_agent ON agent_sessions(agent_id, last_activity_at DESC);
+
+CREATE TABLE agent_runs (
+  id                 TEXT PRIMARY KEY,
+  session_id         TEXT NOT NULL REFERENCES agent_sessions(id) ON DELETE CASCADE,
+  prompt             TEXT NOT NULL,
+  outcome            TEXT CHECK (outcome IN ('completed', 'failed', 'stopped', 'lost')),
+  error_code         TEXT,
+  result_text        TEXT,
+  estimated_cost_usd REAL,                       -- client-side estimate, not a bill
+  started_at         INTEGER NOT NULL,
+  ended_at           INTEGER,
+  CHECK ((outcome IS NULL) = (ended_at IS NULL))
+) STRICT;
+CREATE INDEX idx_agent_runs_session ON agent_runs(session_id, started_at);
+-- A session can have only one active run.
+CREATE UNIQUE INDEX idx_agent_runs_one_active ON agent_runs(session_id) WHERE ended_at IS NULL;
+
+CREATE TABLE process_runs (
+  id             TEXT PRIMARY KEY,               -- also the systemd scope suffix
+  service_id     TEXT REFERENCES services(id) ON DELETE CASCADE,
+  agent_run_id   TEXT REFERENCES agent_runs(id) ON DELETE CASCADE,
+  boot_id        TEXT NOT NULL,
+  scope_unit     TEXT,                           -- NULL in fallback containment
+  pid            INTEGER,
+  started_at     INTEGER NOT NULL,
+  ended_at       INTEGER,
+  exit_code      INTEGER,
+  exit_signal    INTEGER,
+  failure_reason TEXT,
+  forced_kill    INTEGER NOT NULL DEFAULT 0 CHECK (forced_kill IN (0, 1)),
+  CHECK ((service_id IS NULL) <> (agent_run_id IS NULL))
+) STRICT;
+CREATE INDEX idx_process_runs_service ON process_runs(service_id, started_at DESC);
+CREATE INDEX idx_process_runs_agent_run ON process_runs(agent_run_id);
+CREATE INDEX idx_process_runs_open ON process_runs(id) WHERE ended_at IS NULL;
+
+CREATE TABLE approvals (
+  id           TEXT PRIMARY KEY,
+  run_id       TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
+  tool_name    TEXT NOT NULL,
+  summary      TEXT NOT NULL,                    -- what the user was shown, truncated
+  decision     TEXT CHECK (decision IN ('allowed', 'denied', 'expired')),
+  requested_at INTEGER NOT NULL,
+  decided_at   INTEGER,
+  CHECK ((decision IS NULL) = (decided_at IS NULL))
+) STRICT;
+CREATE INDEX idx_approvals_run ON approvals(run_id, requested_at);
+
+-- Phase 6 ------------------------------------------------------------------
+CREATE TABLE agent_events (
+  id                 INTEGER PRIMARY KEY,
+  run_id             TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
+  event_type         TEXT NOT NULL,
+  tool_name          TEXT,
+  tool_use_id        TEXT,
+  parent_tool_use_id TEXT,                       -- set for subagent activity
+  file_path          TEXT,                       -- relative to the project when inside it
+  is_error           INTEGER NOT NULL DEFAULT 0 CHECK (is_error IN (0, 1)),
+  summary            TEXT NOT NULL DEFAULT '',
+  created_at         INTEGER NOT NULL
+) STRICT;
+CREATE INDEX idx_agent_events_run ON agent_events(run_id, id);
+CREATE INDEX idx_agent_events_time ON agent_events(created_at DESC);
+
+-- Phase 8 ------------------------------------------------------------------
+CREATE TABLE tasks (
+  id                TEXT PRIMARY KEY,
+  project_id        TEXT NOT NULL REFERENCES projects(id),
+  assigned_agent_id TEXT REFERENCES agents(id) ON DELETE SET NULL,
+  session_id        TEXT REFERENCES agent_sessions(id) ON DELETE SET NULL,
+  title             TEXT NOT NULL CHECK (length(trim(title)) > 0),
+  description       TEXT NOT NULL DEFAULT '',
+  status            TEXT NOT NULL DEFAULT 'BACKLOG' CHECK (status IN
+                      ('BACKLOG', 'READY', 'IN_PROGRESS', 'BLOCKED',
+                       'COMPLETED', 'FAILED', 'CANCELLED')),
+  priority          INTEGER NOT NULL DEFAULT 2 CHECK (priority BETWEEN 0 AND 3),
+  created_at        INTEGER NOT NULL,
+  updated_at        INTEGER NOT NULL,
+  completed_at      INTEGER
+) STRICT;
+CREATE INDEX idx_tasks_project_status ON tasks(project_id, status);
+CREATE INDEX idx_tasks_agent ON tasks(assigned_agent_id);
+
+CREATE TABLE task_dependencies (
+  task_id       TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  depends_on_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  PRIMARY KEY (task_id, depends_on_id),
+  CHECK (task_id <> depends_on_id)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX idx_task_dependencies_reverse ON task_dependencies(depends_on_id);
+```
+
+Current process and session states are not stored as columns. They live in the supervisor while AgentDesk runs. After a restart they are derived from `process_runs` and the real state of each systemd scope, so a stale "running" value cannot be displayed.
+
+## Migrations
+
+- SQL files in `src-tauri/migrations/`, embedded in the binary and applied in a transaction at startup. The version is tracked in `PRAGMA user_version`.
+- A released migration is never edited. Changes are always new migrations.
+- Before migrating an existing database, AgentDesk copies it with SQLite's backup API to `agentdesk.db.bak-<version>` and keeps the last three copies.
+- If the database is newer than the application, AgentDesk refuses to open it and explains why.
+- Tests apply every migration to an empty database and to a populated database at each earlier version.
+
+## Write load and retention
+
+- Agent events are inserted in batches, every 100 ms or 100 events, so a busy agent does not cause one disk sync per event.
+- Events older than 90 days are deleted at startup by default (configurable). Sessions, runs and tasks are kept.

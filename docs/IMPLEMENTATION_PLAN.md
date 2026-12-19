@@ -1,0 +1,141 @@
+# Implementation Plan
+
+## Environment report (19 December 2026)
+
+| Item | Found | Status |
+| - | - | - |
+| OS | Ubuntu 26.04.1, GNOME on Wayland, x86_64, 12 threads, 14 GB RAM | OK |
+| cgroup v2 and systemd user session | systemd 259; scopes tested | OK |
+| Node.js / npm / bun | 24.18.0 / 11.16.0 / 1.4.5 | OK |
+| Git | 2.53.0 | OK |
+| Claude Code | 2.1.351, signed in with a claude.ai account | OK |
+| C compiler, make, pkg-config | gcc 15.2, make 4.4.1, pkgconf 2.5.1 | OK |
+| **Rust and Cargo** | Not installed | **Blocks Phase 1** |
+| **Tauri system libraries** | `libwebkit2gtk-4.1-dev`, `build-essential`, `libxdo-dev`, `libssl-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev` not installed; all available from apt | **Blocks Phase 1** |
+| **npm registry** | User-level `.npmrc` points every install to a private AWS CodeArtifact registry whose token has expired | Solved per project, see below |
+| Xvfb | Not installed | Optional, for headless UI tests |
+
+Installation commands are in the [README](../README.md#prerequisites-ubuntu--debian).
+
+**Rust version.** Ubuntu packages Rust 1.93.1, which satisfies the crates below. rustup is still recommended: it provides the current stable version (1.100.1) and lets the repository pin a toolchain.
+
+**npm registry.** AgentDesk will contain an `.npmrc` with `registry=https://registry.npmjs.org/`. This was tested with npm and bun: both resolve public packages, and the user-level file is unchanged. It also keeps private registry URLs out of the lockfile.
+
+### Findings from existing projects
+
+- FUSED Backend is a Bun/Node project (`bun run dev`), not Gradle as in the original example.
+- Both frontends start with `next dev --experimental-https`, so health checks must use the port, not plain HTTP.
+- `fused-backend` has nested packages (`aws/`, `models/`), so services need a working subdirectory.
+- The default Java is version 8. A JVM service that needs a newer one must set its own `JAVA_HOME`.
+
+## Versions
+
+Checked against crates.io and the npm registry on 19 December 2026. Exact versions are fixed by the lockfiles.
+
+| Rust | | Frontend | |
+| - | - | - | - |
+| tauri | 2.13 | react | 19.3 |
+| tokio | 1.54 | vite | 8.4 |
+| **rusqlite** | **0.43** | **typescript** | **6.0** |
+| rusqlite_migration | 2.9 | tailwindcss | 4.3 |
+| notify | 9.0 | @xyflow/react | 13.1 |
+| ts-rs | 12.0 | @xterm/xterm | 6.0 |
+| tracing | 0.1 | monaco-editor | 0.58 |
+| thiserror | 2.0 | @tanstack/react-query | 5.108 |
+| | | zustand | 5.1 |
+| | | react-router | 8.5 |
+| | | vitest | 5.1 |
+
+Two packages are deliberately not the latest:
+
+- **rusqlite 0.43**, not 0.44: `rusqlite_migration` 2.9 requires 0.43.
+- **TypeScript 6.0**, not 7.1: `typescript-eslint` 8.76 supports versions below 6.1.
+
+Tauri 3 is in alpha and is not used.
+
+## Changes to the original specification
+
+| Change | Reason |
+| - | - |
+| Approval dialog moves from Phase 9 to Phase 5 | In `-p` mode, every tool call that needs approval is denied if nothing can answer. Without the dialog, agents could not run tests or builds. |
+| Project trust step added to Phase 5 | `claude -p` runs a repository's hooks and MCP servers without asking. |
+| "Leave processes running on exit" moves from the MVP to Phase 10 | It needs file-based output to be safe. The default, stopping on exit, is unaffected. |
+| Raw agent messages are not stored | They contain source code, which the specification says must not be in the database. |
+| `docs/DEVELOPMENT.md` is written in Phase 1 | There is nothing to build yet. |
+
+## Phases
+
+A phase is finished when its acceptance criteria have been demonstrated, `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test`, type checking, ESLint, Vitest and the production build all pass, and the documentation is updated.
+
+### Phase 1: Foundation
+Tauri and React scaffold, navigation, dark theme, error type, generated types, SQLite with the first migration, logging, single-instance lock, strict CSP and capabilities.
+**Done when:** the window opens, the UI displays data returned by a Rust command, and migrations run on both a new and an existing database.
+
+**Status:** complete, 19 December 2026. Left for later phases:
+
+- `SIGTERM`, such as at logout, ends AgentDesk without its shutdown sequence. SQLite recovers by itself, but Phase 4 must handle the signal so that services are stopped.
+- The end-to-end check of the real window was run by hand with a script. It becomes an automated WebdriverIO test in Phase 4.
+
+### Phase 2: Projects
+Directory picker, path validation, Git and technology detection, missing-directory state, archive and restore.
+**Done when:** a project survives a restart, and a test proves that removing it leaves the directory unchanged.
+
+### Phase 3: Workspaces
+Create, edit and delete workspaces and choose their projects.
+**Done when:** a workspace with several repositories survives a restart.
+
+### Phase 4: Services
+The largest phase, built in this order:
+1. State machine and supervisor, tested with fixture processes
+2. Scopes, stop sequence, shutdown on window close and on `SIGTERM`, reconciliation after a crash
+3. Login-shell environment
+4. Log pipeline and viewer
+5. Ports and readiness
+6. Service forms, dependencies, profiles, workspace start and stop
+
+**Done when:** a test frontend and backend can be started, observed and stopped individually and together, and an automated test confirms that no process survives, including one that detaches with `setsid`.
+
+### Phase 5: Claude Code
+Starts with a short test against the real CLI that records sample output for fixtures and confirms: stream message shapes, `SIGINT` and `SIGTERM` behavior, resume, the approval hook, and `--setting-sources`. It uses a small amount of the signed-in account's usage limits, so it runs only with the user's agreement.
+Then: detection, sign-in status, agents, sessions, runs, trust, approvals.
+**Done when:** several sessions run in registered projects at once, one can be stopped without affecting the others, an approval can be granted and denied, and a session can be resumed after restarting AgentDesk.
+
+### Phase 6: Activity
+Event normalization, batched storage, timeline, dashboard activity.
+**Done when:** recorded fixtures produce the expected events, and events are linked to the right agent and project after a restart.
+
+### Phase 7: Git
+Status, diffs in Monaco, recent commits, refresh through a file watcher, open in IDE.
+**Done when:** an agent's changes can be reviewed, and a test confirms that only read-only Git commands are issued.
+
+### Phase 8: Tasks
+Tasks, assignment, dependencies with cycle detection, React Flow graph.
+**Done when:** a task can be assigned and sent to an agent, and cyclic dependencies are rejected.
+
+### Phase 9: Orchestration
+Worktree isolation, then dependency-aware execution with a limit on parallel agents, then custom agent definitions and a second runtime.
+**Done when:** two agents work on the same repository in separate worktrees without conflicts.
+
+### Phase 10: Hardening
+End-to-end tests, security review, performance, database recovery, leave-running option, `.deb` and AppImage packages, installation guide.
+**Done when:** the package installs and runs on a clean machine without development tools.
+
+## Testing
+
+- **Rust unit tests:** state machines, graph checks, path validation, stream parsing.
+- **Rust integration tests:** a small fixture binary that can print, listen on a port, ignore `SIGTERM`, spawn detached children, crash or hang. Tests run it in real scopes.
+- **Frontend tests:** Vitest with the `services/` layer replaced by a mock.
+- **Agent tests:** a fake `claude` executable that replays recorded output. No account needed.
+- **End-to-end:** WebdriverIO with the Tauri service, for a few critical flows, from Phase 4.
+
+## Risks
+
+| Risk | Likelihood | Impact | Response |
+| - | - | - | - |
+| Claude Code changes its flags or output | High | High | One adapter module, recorded fixtures, tested-version warning |
+| `--bare` becomes the default for `-p` | Documented as planned | High | Watch release notes; see ARCHITECTURE section 5.6 |
+| Parallel agents exhaust subscription limits | High | Medium | Show limits and errors clearly; cap parallel runs |
+| Agents conflict in a shared working tree | Medium | Medium | Warn when a second session starts in the same project, until worktrees exist |
+| WebKitGTK slows down with Monaco and heavy logs | Medium | Medium | Load Monaco on demand, batch logs, measure in Phase 4 |
+| A package built on Ubuntu 26.04 does not run on older systems | High | Low for personal use | Build releases in an Ubuntu 22.04 container |
+| Third-party terms restrict distribution | Only if distributed | High | Review Anthropic's terms before offering AgentDesk to others |
