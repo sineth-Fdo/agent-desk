@@ -11,9 +11,8 @@ pub struct ProjectRow {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum AddOutcome {
-    Added(ProjectRow),
-    /// The path belonged to a removed project, which is active again under its previous name.
-    Restored(ProjectRow),
+    /// A new project, or a removed one that is active again under its previous name.
+    Registered(ProjectRow),
     AlreadyActive(ProjectRow),
 }
 
@@ -43,7 +42,7 @@ pub fn add(connection: &mut Connection, project: ProjectRow) -> Result<AddOutcom
                 "UPDATE projects SET archived_at = NULL, updated_at = ?2 WHERE id = ?1",
                 params![archived.id, now],
             )?;
-            AddOutcome::Restored(archived)
+            AddOutcome::Registered(archived)
         }
         None => {
             transaction.execute(
@@ -51,7 +50,7 @@ pub fn add(connection: &mut Connection, project: ProjectRow) -> Result<AddOutcom
                  VALUES (?1, ?2, ?3, ?4, ?4)",
                 params![project.id, project.name, project.path, now],
             )?;
-            AddOutcome::Added(project)
+            AddOutcome::Registered(project)
         }
     };
     transaction.commit()?;

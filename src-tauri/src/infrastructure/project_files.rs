@@ -57,6 +57,12 @@ pub fn resolve_directory(path: &str) -> Result<String, PathError> {
         return Err(PathError::InsideGitDirectory);
     }
     fs::read_dir(&path)?;
+    to_text(path)
+}
+
+/// Paths are stored as text. One that is not valid Unicode is refused, because converting it would
+/// silently turn it into a different path.
+pub fn to_text(path: PathBuf) -> Result<String, PathError> {
     path.into_os_string()
         .into_string()
         .map_err(|_| PathError::NotUnicode)

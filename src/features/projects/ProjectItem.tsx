@@ -7,7 +7,12 @@ import { useRemoveProject, useRenameProject } from './useProjects';
 
 type Mode = 'view' | 'rename' | 'remove';
 
-export function ProjectItem({ project }: { project: Project }) {
+interface Props {
+  project: Project;
+  onRemoved: () => void;
+}
+
+export function ProjectItem({ project, onRemoved }: Props) {
   const [mode, setMode] = useState<Mode>('view');
   const renameButton = useRef<HTMLButtonElement>(null);
   const removeButton = useRef<HTMLButtonElement>(null);
@@ -32,7 +37,7 @@ export function ProjectItem({ project }: { project: Project }) {
         <div className="flex items-center gap-4">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <h2 className="font-medium break-words">{project.name}</h2>
+              <h2 className="font-medium wrap-anywhere">{project.name}</h2>
               <Status project={project} />
               {project.technologies.length > 0 && (
                 <span className="text-muted text-xs">{project.technologies.join(', ')}</span>
@@ -54,7 +59,9 @@ export function ProjectItem({ project }: { project: Project }) {
           )}
         </div>
       )}
-      {mode === 'remove' && <RemoveConfirmation project={project} onClose={close} />}
+      {mode === 'remove' && (
+        <RemoveConfirmation project={project} onClose={close} onRemoved={onRemoved} />
+      )}
     </li>
   );
 }
@@ -70,7 +77,7 @@ function Status({ project }: { project: Project }) {
     return <span className="text-muted text-xs">No Git repository</span>;
   }
   return (
-    <span className="text-accent text-xs">
+    <span className="text-accent text-xs wrap-anywhere">
       {project.gitRoot === project.path ? 'Git' : `Part of Git repository ${project.gitRoot}`}
     </span>
   );
@@ -112,7 +119,7 @@ function RenameForm({ project, onClose }: FormProps) {
           onChange={(event) => setName(event.target.value)}
           className="border-line bg-bg min-w-0 flex-1 rounded-md border px-3 py-1.5 select-text"
         />
-        <Button type="submit" variant="primary" disabled={rename.isPending}>
+        <Button type="submit" variant="primary" busy={rename.isPending}>
           Save
         </Button>
         <Button onClick={onClose}>Cancel</Button>
@@ -126,8 +133,8 @@ function RenameForm({ project, onClose }: FormProps) {
   );
 }
 
-function RemoveConfirmation({ project, onClose }: FormProps) {
-  const remove = useRemoveProject();
+function RemoveConfirmation({ project, onClose, onRemoved }: FormProps & Props) {
+  const remove = useRemoveProject(onRemoved);
   const textId = useId();
 
   return (
@@ -139,14 +146,14 @@ function RemoveConfirmation({ project, onClose }: FormProps) {
         if (event.key === 'Escape') onClose();
       }}
     >
-      <p id={textId}>
+      <p id={textId} className="wrap-anywhere">
         Remove {project.name} from AgentDesk? The directory and its files stay on this computer. Add
         it again to restore it.
       </p>
       <div className="mt-2 flex gap-2">
         <Button
           variant="danger"
-          disabled={remove.isPending}
+          busy={remove.isPending}
           onClick={() => remove.mutate(project.id)}
         >
           Remove project

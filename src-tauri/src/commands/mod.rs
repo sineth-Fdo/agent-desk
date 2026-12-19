@@ -1,7 +1,8 @@
 //! Tauri command handlers: read arguments, call a use case, convert errors.
 //!
 //! A new command must be added in three places: `register` below, the list in `build.rs`, and
-//! `capabilities/main.json`. The test in `tests/ipc.rs` covers all three.
+//! `capabilities/main.json`. The tests in `tests/ipc/` call every
+//! command except the directory chooser, which needs a real window.
 
 pub mod app;
 pub mod projects;

@@ -17,7 +17,7 @@ export function ErrorNotice({ title, error, onRetry }: Props) {
   return (
     <div role="alert" className="border-danger bg-panel max-w-3xl rounded-md border p-4">
       <p className="text-danger font-medium">{title}</p>
-      <p className="mt-1">{error.message}</p>
+      <p className="mt-1 wrap-anywhere">{error.message}</p>
       {details && (
         <p className="text-muted mt-2 font-mono text-[13px] break-all select-text">{details}</p>
       )}

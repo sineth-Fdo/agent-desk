@@ -59,9 +59,36 @@ test('does nothing when the directory chooser is cancelled', async () => {
   vi.spyOn(ipc, 'pickProjectDirectory').mockResolvedValue(null);
   renderApp('/projects');
   await userEvent.click(button('Add project'));
-  await waitFor(() => expect(button('Add project')).toBeEnabled());
+  await waitFor(() => expect(button('Add project')).toHaveAttribute('aria-disabled', 'false'));
   expect(ipc.addProject).not.toHaveBeenCalled();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+test('opens one directory chooser at a time and keeps focus on the button', async () => {
+  let cancel = () => {};
+  vi.spyOn(ipc, 'pickProjectDirectory').mockImplementation(
+    () => new Promise((resolve) => (cancel = () => resolve(null))),
+  );
+  renderApp('/projects');
+  await userEvent.click(button('Add project'));
+  await userEvent.click(button('Add project'));
+  expect(ipc.pickProjectDirectory).toHaveBeenCalledTimes(1);
+  // A browser moves focus away from a button that gets the `disabled` attribute.
+  expect(button('Add project')).toBeEnabled();
+  expect(button('Add project')).toHaveFocus();
+
+  cancel();
+  await waitFor(() => expect(button('Add project')).toHaveAttribute('aria-disabled', 'false'));
+  await userEvent.click(button('Add project'));
+  expect(ipc.pickProjectDirectory).toHaveBeenCalledTimes(2);
+});
+
+test('saves a new name once, even if Enter is pressed twice', async () => {
+  vi.spyOn(ipc, 'renameProject').mockReturnValue(new Promise(() => undefined));
+  const item = await openItem('Shop API');
+  await userEvent.click(item.getByRole('button', { name: 'Rename' }));
+  await userEvent.keyboard('Orders{Enter}{Enter}');
+  expect(ipc.renameProject).toHaveBeenCalledTimes(1);
 });
 
 test('explains why a directory was not added', async () => {
@@ -126,6 +153,7 @@ test('removes a project only after confirmation', async () => {
   await userEvent.click(button('Remove'));
   await userEvent.click(button('Remove project'));
   expect(await screen.findByText(/No projects yet/)).toBeInTheDocument();
+  expect(button('Add project')).toHaveFocus();
 });
 
 test('checks the directories again when the window gets focus', async () => {
@@ -142,4 +170,12 @@ test('the dashboard summarizes the projects', async () => {
   expect(await screen.findByText(/2 registered\./)).toHaveTextContent('1 not available.');
   await userEvent.click(screen.getByRole('link', { name: 'Show projects' }));
   expect(await screen.findByRole('listitem', { name: 'Shop Web' })).toBeInTheDocument();
+});
+
+test('the dashboard says when the projects could not be loaded', async () => {
+  vi.spyOn(ipc, 'listProjects').mockRejectedValue(
+    new IpcError({ code: 'INTERNAL', message: 'A database operation failed.' }),
+  );
+  renderApp();
+  expect(await screen.findByText('The projects could not be loaded.')).toBeInTheDocument();
 });

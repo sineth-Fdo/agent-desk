@@ -1,3 +1,5 @@
+import { useRef } from 'react';
+
 import { Button } from '../../components/Button';
 import { ErrorNotice } from '../../components/ErrorNotice';
 import { Screen } from '../../components/Screen';
@@ -7,12 +9,18 @@ import { useAddProject, useProjects } from './useProjects';
 export function ProjectsScreen() {
   const projects = useProjects();
   const add = useAddProject();
+  const addButton = useRef<HTMLButtonElement>(null);
 
   return (
     <Screen
       title="Projects"
       actions={
-        <Button variant="primary" disabled={add.isPending} onClick={() => add.mutate(undefined)}>
+        <Button
+          ref={addButton}
+          variant="primary"
+          busy={add.isPending}
+          onClick={() => add.mutate(undefined)}
+        >
           Add project
         </Button>
       }
@@ -38,7 +46,12 @@ export function ProjectsScreen() {
           className="border-line bg-panel divide-line divide-y rounded-md border"
         >
           {projects.data.map((project) => (
-            <ProjectItem key={project.id} project={project} />
+            <ProjectItem
+              key={project.id}
+              project={project}
+              // The focused button disappears with the project.
+              onRemoved={() => addButton.current?.focus()}
+            />
           ))}
         </ul>
       )}

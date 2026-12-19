@@ -103,9 +103,14 @@ impl From<ProjectError> for AppError {
                     "This is Git's internal directory. Choose the repository that contains it."
                         .to_owned(),
                 ),
-                PathError::NotAbsolute | PathError::NotUnicode => (
+                PathError::NotUnicode => (
                     ErrorCode::InvalidInput,
-                    "AgentDesk cannot use this path.".to_owned(),
+                    "The path contains characters that AgentDesk cannot store. Rename the directory to add it."
+                        .to_owned(),
+                ),
+                PathError::NotAbsolute => (
+                    ErrorCode::InvalidInput,
+                    "The path must start with \u{201c}/\u{201d}.".to_owned(),
                 ),
             },
         };

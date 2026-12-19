@@ -10,14 +10,19 @@ use crate::state::AppState;
 ///
 /// It is opened from Rust so that the webview needs no permission for dialogs or files.
 #[tauri::command]
-pub async fn project_pick_directory<R: Runtime>(window: WebviewWindow<R>) -> Option<String> {
-    let chosen = window
-        .dialog()
-        .file()
-        .set_parent(&window)
-        .set_title("Choose a project directory")
-        .blocking_pick_folder()?;
-    Some(chosen.to_string())
+pub async fn project_pick_directory<R: Runtime>(
+    window: WebviewWindow<R>,
+) -> Result<Option<String>, AppError> {
+    Ok(application::projects::choose(move || {
+        let chosen = window
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_title("Choose a project directory")
+            .blocking_pick_folder()?;
+        chosen.into_path().ok()
+    })
+    .await?)
 }
 
 #[tauri::command]

@@ -48,7 +48,7 @@ Logs go to the terminal and to `logs/` in the data directory, one file per day, 
 3. Register it in `commands/mod.rs`, list it in `build.rs`, and allow it in `capabilities/main.json`. If one is missing, the call is rejected.
 4. Derive `TS` with `#[ts(export)]` on new types and run `cargo test`.
 5. Add a method to `src/services/ipc.ts`. ESLint rejects Tauri imports anywhere else.
-6. Cover the command in `src-tauri/tests/ipc.rs`.
+6. Cover the command in `src-tauri/tests/ipc/`.
 
 ## Adding a migration
 

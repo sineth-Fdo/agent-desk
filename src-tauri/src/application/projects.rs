@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use uuid::Uuid;
 
@@ -23,6 +23,24 @@ pub enum ProjectError {
     Database(#[from] DatabaseError),
 }
 
+/// Runs a directory chooser, which returns `None` if the user cancels.
+///
+/// The chooser can stay open for minutes, so it must not occupy a thread that serves commands.
+pub async fn choose(
+    chooser: impl FnOnce() -> Option<PathBuf> + Send + 'static,
+) -> Result<Option<String>, ProjectError> {
+    let Some(path) = blocking(chooser).await? else {
+        return Ok(None);
+    };
+    let displayed = path.display().to_string();
+    project_files::to_text(path)
+        .map(Some)
+        .map_err(|source| ProjectError::Path {
+            path: displayed,
+            source,
+        })
+}
+
 /// Registers a directory under its own name, or restores it if it was removed earlier.
 pub async fn add(database: &Database, path: String) -> Result<Project, ProjectError> {
     let path = blocking(move || {
@@ -44,9 +62,7 @@ pub async fn add(database: &Database, path: String) -> Result<Project, ProjectEr
         .call(move |connection| store::add(connection, project))
         .await?
     {
-        AddOutcome::Added(row) | AddOutcome::Restored(row) => {
-            blocking(move || with_current_state(row)).await
-        }
+        AddOutcome::Registered(row) => blocking(move || with_current_state(row)).await,
         AddOutcome::AlreadyActive(row) => Err(ProjectError::AlreadyRegistered {
             name: row.name,
             path: row.path,
@@ -94,4 +110,34 @@ async fn blocking<T: Send + 'static>(
     tauri::async_runtime::spawn_blocking(work)
         .await
         .map_err(|_| ProjectError::TaskFailed)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    use super::*;
+
+    fn choose_path(path: Option<PathBuf>) -> Result<Option<String>, ProjectError> {
+        tauri::async_runtime::block_on(choose(move || path))
+    }
+
+    #[test]
+    fn a_chosen_directory_is_returned_unchanged_or_refused() {
+        assert_eq!(choose_path(None).unwrap(), None);
+        assert_eq!(
+            choose_path(Some("/code/caf\u{e9}".into())).unwrap(),
+            Some("/code/caf\u{e9}".to_owned())
+        );
+        // Replacing the invalid byte would name a directory that does not exist.
+        let not_unicode = PathBuf::from(OsStr::from_bytes(b"/code/caf\xe9"));
+        assert!(matches!(
+            choose_path(Some(not_unicode)),
+            Err(ProjectError::Path {
+                source: PathError::NotUnicode,
+                ..
+            })
+        ));
+    }
 }

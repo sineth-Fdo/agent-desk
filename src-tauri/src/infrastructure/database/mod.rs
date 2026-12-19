@@ -233,6 +233,30 @@ mod tests {
     }
 
     #[test]
+    fn every_released_version_can_be_upgraded_with_its_data() {
+        for version in 1..MIGRATIONS.len() {
+            let (_directory, path) = temp_database();
+            let old = Database::open_with(&path, &MIGRATIONS[..version]).unwrap();
+            with_connection(&old, |c| settings::set(c, "theme", &"light").unwrap());
+            drop(old);
+
+            let new = Database::open(&path).unwrap();
+            with_connection(&new, |connection| {
+                let theme = settings::get(connection, "theme").unwrap();
+                assert_eq!(
+                    theme.as_deref(),
+                    Some("\"light\""),
+                    "from version {version}"
+                );
+                assert_eq!(
+                    schema_version(connection).unwrap() as usize,
+                    MIGRATIONS.len()
+                );
+            });
+        }
+    }
+
+    #[test]
     fn upgrading_keeps_the_data_and_writes_a_backup() {
         let (_directory, path) = temp_database();
         let old = Database::open_with(&path, &[V1]).unwrap();

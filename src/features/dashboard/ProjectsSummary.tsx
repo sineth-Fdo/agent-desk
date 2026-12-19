@@ -4,23 +4,37 @@ import { useProjects } from '../projects/useProjects';
 
 export function ProjectsSummary() {
   const projects = useProjects();
-  // A database problem is already explained below. Other failures are shown on the Projects screen.
-  if (!projects.data) return null;
+  if (projects.isPending) return null;
 
-  const count = projects.data.length;
-  const unavailable = projects.data.filter((project) => project.status !== 'available').length;
+  const isEmpty = projects.data?.length === 0;
   return (
     <section aria-labelledby="projects-heading">
       <h2 id="projects-heading" className="mb-2 font-medium">
         Projects
       </h2>
       <p>
-        {count === 0 ? 'None registered yet.' : `${count} registered.`}{' '}
-        {unavailable > 0 && <span className="text-danger">{unavailable} not available. </span>}
+        {projects.data ? (
+          <Counts
+            total={projects.data.length}
+            unavailable={projects.data.filter(({ status }) => status !== 'available').length}
+          />
+        ) : (
+          <span className="text-danger">The projects could not be loaded.</span>
+        )}{' '}
         <Link to="/projects" draggable={false} className="text-accent underline">
-          {count === 0 ? 'Add a project' : 'Show projects'}
+          {isEmpty ? 'Add a project' : 'Show projects'}
         </Link>
       </p>
     </section>
+  );
+}
+
+function Counts({ total, unavailable }: { total: number; unavailable: number }) {
+  if (total === 0) return 'None registered yet.';
+  return (
+    <>
+      {total} registered.
+      {unavailable > 0 && <span className="text-danger"> {unavailable} not available.</span>}
+    </>
   );
 }

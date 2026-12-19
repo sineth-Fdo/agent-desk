@@ -14,10 +14,14 @@ export function useProjects() {
   });
 }
 
-function useProjectMutation<Input, Output>(mutationFn: (input: Input) => Promise<Output>) {
+function useProjectMutation<Input, Output>(
+  mutationFn: (input: Input) => Promise<Output>,
+  onSuccess?: () => void,
+) {
   const client = useQueryClient();
   return useMutation({
     mutationFn,
+    onSuccess,
     // Also after a failure: the project may have been removed in the meantime.
     onSettled: () => client.invalidateQueries({ queryKey: projectsKey }),
   });
@@ -37,6 +41,7 @@ export function useRenameProject() {
   );
 }
 
-export function useRemoveProject() {
-  return useProjectMutation((id: string) => ipc.removeProject(id));
+/** `onRemoved` runs before the project disappears from the list. */
+export function useRemoveProject(onRemoved: () => void) {
+  return useProjectMutation((id: string) => ipc.removeProject(id), onRemoved);
 }

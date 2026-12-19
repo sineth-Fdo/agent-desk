@@ -85,6 +85,7 @@ Directory picker, path validation, Git and technology detection, missing-directo
 - Git state and technologies are read from disk instead of stored, so the `projects` table is smaller than first designed.
 - A project whose directory was moved is shown as "Directory not found". To continue, remove it and add the new location, which creates a new project. Moving a registration to a new path can be added when projects have history worth keeping (Phase 5).
 - Project commands are configured as services in Phase 4.
+- Directories are checked one after another without a time limit. A project on a network drive that stops responding delays the whole list.
 
 ### Phase 3: Workspaces
 Create, edit and delete workspaces and choose their projects.
